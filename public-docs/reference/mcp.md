@@ -71,6 +71,19 @@ Returns compact provider capabilities, modes, and draft feature controls for a p
 
 :::
 
+:::entry[`list_provider_usage` — List provider plan usage {#list_provider_usage}]
+**Scope**: `both` · **Group**: `orchestration` · **Permission**: `daemon.read`
+
+Returns plan usage reports (`reports`) by provider account, with usage windows and reset times. A report marked `not_fetched` can be fetched with `forceRefresh: true`.
+
+Plan usage is account-wide, not per-agent: every session on the account draws down the same windows, so it answers how much headroom is left before launching more agents, never what one agent has spent. Readings are cached for five minutes; `forceRefresh` asks each provider again and costs one upstream request per provider.
+
+| Parameter      | Type      | Required | Description                                                                                       |
+| -------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `forceRefresh` | `boolean` | No       | Refresh the reports from their usage sources, including sources that fetch only on request.       |
+
+:::
+
 ## Workspaces {#workspaces}
 
 :::entry[`create_workspace` — Create a workspace {#create_workspace}]

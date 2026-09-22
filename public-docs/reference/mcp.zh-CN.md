@@ -71,6 +71,19 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 :::
 
+:::entry[`list_provider_usage` — 列出 Provider 套餐用量 {#list_provider_usage}]
+**作用域**：`both` · **分组**：`orchestration` · **权限**：`daemon.read`
+
+按 Provider 账户返回套餐用量报告（`reports`），包含用量窗口与重置时间。标记为 `not_fetched` 的报告可通过 `forceRefresh: true` 获取。
+
+套餐用量按账户统计，而非按 Agent：同一账户下的所有会话共享相同的用量窗口，因此它回答的是启动更多 Agent 前还剩多少余量，而不是某个 Agent 用了多少。读数缓存五分钟；`forceRefresh` 会重新询问每个 Provider，每个 Provider 消耗一次上游请求。
+
+| 参数           | 类型      | 必填 | 说明                                             |
+| -------------- | --------- | ---- | ------------------------------------------------ |
+| `forceRefresh` | `boolean` | 否   | 从用量来源刷新报告，包括仅在请求时才获取的来源。 |
+
+:::
+
 ## 工作区 {#workspaces}
 
 :::entry[`create_workspace` — 创建工作区 {#create_workspace}]
