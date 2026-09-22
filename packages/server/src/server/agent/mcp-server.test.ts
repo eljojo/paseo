@@ -7336,6 +7336,75 @@ describe("provider listing MCP tool", () => {
     expect(modelVisibleText).toContain('"providers"');
   });
 
+  it("returns plan usage windows and passes forceRefresh through", async () => {
+    const { agentManager, agentStorage } = createTestDeps();
+    const provStub = createProviderSnapshotManagerStub();
+    const reports = [
+      {
+        id: "claude:account",
+        sourceId: "claude",
+        sourceLabel: "Claude",
+        account: { label: "Work" },
+        fetchedAt: "2026-09-22T00:00:00.000Z",
+        report: {
+          status: "available" as const,
+          planLabel: "Max",
+          windows: [
+            {
+              id: "five_hour",
+              label: "Session",
+              usedPct: 34,
+              remainingPct: 66,
+              resetsAt: "2026-09-22T07:20:00.000Z",
+              tone: "ok" as const,
+            },
+          ],
+        },
+      },
+      {
+        id: "antigravity:account",
+        sourceId: "antigravity",
+        sourceLabel: "Antigravity",
+        account: {},
+        fetchedAt: "2026-09-22T00:00:00.000Z",
+        refresh: "manual" as const,
+        report: { status: "not_fetched" as const },
+      },
+    ];
+    const listUsageReports = vi.fn().mockResolvedValue(reports);
+
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: provStub.manager,
+      providerUsage: { listUsageReports },
+      logger,
+    });
+    const tool = registeredTool(server, "list_provider_usage");
+
+    const response = await tool.handler({});
+
+    expect(listUsageReports).toHaveBeenCalledWith({ forceRefresh: false });
+    expect(response.structuredContent).toEqual({ reports });
+    await tool.handler({ forceRefresh: true });
+    expect(listUsageReports).toHaveBeenLastCalledWith({ forceRefresh: true });
+  });
+
+  it("says so rather than reporting zero usage when no service is wired", async () => {
+    const { agentManager, agentStorage } = createTestDeps();
+    const provStub = createProviderSnapshotManagerStub();
+
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: provStub.manager,
+      logger,
+    });
+    const tool = registeredTool(server, "list_provider_usage");
+
+    await expect(tool.handler({})).rejects.toThrow(/no usage service/);
+  });
+
   it("returns provider modes from the shared snapshot catalog", async () => {
     const { agentManager, agentStorage } = createTestDeps();
     const provStub = createProviderSnapshotManagerStub();

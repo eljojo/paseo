@@ -25,6 +25,7 @@ import {
   ActiveTurnBehaviorSchema,
   AgentActiveTurnBehaviorSchema,
   AgentProfileSchema,
+  UsageReportEntrySchema,
   type DaemonPermission,
 } from "@getpaseo/protocol/messages";
 import type { DaemonConfigStore } from "../../daemon-config-store.js";
@@ -83,6 +84,7 @@ import {
   type UpdateScheduleInput,
 } from "@getpaseo/protocol/schedule/types";
 import type { ProviderSnapshotManager } from "../provider-snapshot-manager.js";
+import type { PluginService } from "../../plugins/index.js";
 import {
   AgentModelSchema,
   AgentProviderEnum,
@@ -147,6 +149,8 @@ export interface PaseoToolHostDependencies {
   getDaemonTcpPort?: () => number | null;
   scheduleService?: ScheduleService | null;
   providerSnapshotManager: ProviderSnapshotManager;
+  /** Plan usage across the discovered usage sources, in the legacy provider-list shape. */
+  providerUsage?: Pick<PluginService, "listUsageReports"> | null;
   daemonConfigStore?: Pick<DaemonConfigStore, "get">;
   github?: ForgeService;
   workspaceGitService?: Pick<
@@ -3462,6 +3466,38 @@ function createToolCatalog(
           selectedModel: selectedModel ?? null,
           features: featuresFromControls({ controls, options: effectiveOptions }),
         }),
+      };
+    },
+  );
+
+  registerTool(
+    "list_provider_usage",
+    {
+      title: "List provider plan usage",
+      description:
+        "Plan usage reports for the provider accounts configured on this host, including their usage windows and reset times. Each account shares its limits across sessions. A report with status not_fetched requires an explicit refresh.",
+      inputSchema: {
+        forceRefresh: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe(
+            "Refresh the reports from their usage sources, including sources that fetch only on request.",
+          ),
+      },
+      outputSchema: {
+        reports: z.array(UsageReportEntrySchema),
+      },
+    },
+    async ({ forceRefresh = false }) => {
+      const service = options.providerUsage;
+      if (!service) {
+        throw new Error("Provider usage is unavailable: the daemon exposes no usage service");
+      }
+      const reports = await service.listUsageReports({ forceRefresh });
+      return {
+        content: [],
+        structuredContent: ensureValidJson({ reports }),
       };
     },
   );
