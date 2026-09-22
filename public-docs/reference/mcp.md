@@ -613,6 +613,41 @@ Deletes one of the calling agent's heartbeats. To change a heartbeat from MCP, d
 
 :::
 
+:::entry[`list_heartbeats` — List heartbeats {#list_heartbeats}]
+**Scope**: `both` · **Group**: `schedules` · **Permission**: `automation.manage`
+
+Lists the heartbeats firing into agents on this host (`heartbeats`), in the same summary shape as `list_schedules`.
+
+| Parameter | Type     | Required | Description                                                          |
+| --------- | -------- | -------- | -------------------------------------------------------------------- |
+| `agentId` | `string` | No       | Only heartbeats firing into this agent. Omit for every heartbeat.    |
+
+:::
+
+:::entry[`inspect_heartbeat` — Inspect a heartbeat {#inspect_heartbeat}]
+**Scope**: `both` · **Group**: `schedules` · **Permission**: `automation.manage`
+
+Returns one heartbeat and its run history.
+
+| Parameter | Type     | Required | Description   |
+| --------- | -------- | -------- | ------------- |
+| `id`      | `string` | Yes      | Heartbeat ID. |
+
+:::
+
+:::entry[`heartbeat_logs` — Get run history for a heartbeat {#heartbeat_logs}]
+**Scope**: `both` · **Group**: `schedules` · **Permission**: `automation.manage`
+
+Returns one heartbeat's runs (`runs`): when it fired, and why a fire was not delivered.
+
+| Parameter | Type     | Required | Description   |
+| --------- | -------- | -------- | ------------- |
+| `id`      | `string` | Yes      | Heartbeat ID. |
+
+:::
+
+Heartbeat IDs are inspected with `inspect_heartbeat` and `heartbeat_logs`; the schedule verbs reject them, because each verb is scoped to one target type. A fire that finds its target agent mid-run is refused and recorded as a failed run, and a failed run still counts against `maxRuns`: a heartbeat armed on a busy session can exhaust its budget without ever delivering a prompt.
+
 ## Change requests {#change-requests}
 
 :::entry[`subscribe_change_request` — Watch a pull request or merge request {#subscribe_change_request}]

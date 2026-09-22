@@ -613,6 +613,41 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 :::
 
+:::entry[`list_heartbeats` — 列出 Heartbeat {#list_heartbeats}]
+**作用域**：`both` · **分组**：`schedules` · **权限**：`automation.manage`
+
+列出本主机上发送到 Agent 的 heartbeat（`heartbeats`），返回结构与 `list_schedules` 相同。
+
+| 参数      | 类型     | 必填 | 说明                                                |
+| --------- | -------- | ---- | --------------------------------------------------- |
+| `agentId` | `string` | 否   | 只列出发送到该 Agent 的 heartbeat。省略则列出全部。 |
+
+:::
+
+:::entry[`inspect_heartbeat` — 检查 Heartbeat {#inspect_heartbeat}]
+**作用域**：`both` · **分组**：`schedules` · **权限**：`automation.manage`
+
+返回一个 heartbeat 及其运行历史。
+
+| 参数 | 类型     | 必填 | 说明           |
+| ---- | -------- | ---- | -------------- |
+| `id` | `string` | 是   | Heartbeat ID。 |
+
+:::
+
+:::entry[`heartbeat_logs` — 获取 Heartbeat 运行历史 {#heartbeat_logs}]
+**作用域**：`both` · **分组**：`schedules` · **权限**：`automation.manage`
+
+返回一个 heartbeat 的运行记录（`runs`）：何时触发，以及某次触发为何未送达。
+
+| 参数 | 类型     | 必填 | 说明           |
+| ---- | -------- | ---- | -------------- |
+| `id` | `string` | 是   | Heartbeat ID。 |
+
+:::
+
+Heartbeat ID 使用 `inspect_heartbeat` 和 `heartbeat_logs` 查看；schedule 系列工具会拒绝它们，因为每个工具只作用于一种目标类型。
+
 ## 变更请求 {#change-requests}
 
 :::entry[`subscribe_change_request` — 监听 PR 或 MR {#subscribe_change_request}]
