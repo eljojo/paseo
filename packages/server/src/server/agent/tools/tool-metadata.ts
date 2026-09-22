@@ -90,6 +90,7 @@ export const BUILTIN_TOOL_METADATA = {
   create_schedule: { group: "schedules", scope: "both", permission: "automation.manage" },
   create_heartbeat: { group: "schedules", scope: "agent", permission: "automation.manage" },
   delete_heartbeat: { group: "schedules", scope: "agent", permission: "automation.manage" },
+  list_heartbeats: { group: "schedules", scope: "both", permission: "automation.manage" },
   list_schedules: { group: "schedules", scope: "both", permission: "automation.manage" },
   inspect_schedule: { group: "schedules", scope: "both", permission: "automation.manage" },
   pause_schedule: { group: "schedules", scope: "both", permission: "automation.manage" },

@@ -3014,10 +3014,58 @@ function createToolCatalog(
   }
 
   registerTool(
+    "inspect_heartbeat",
+    {
+      title: "Inspect heartbeat",
+      description:
+        "Inspect one heartbeat and its run history. A fire that found its target busy is recorded here as a failed run — and it still counts against maxRuns.",
+      inputSchema: {
+        id: z.string(),
+      },
+      outputSchema: StoredScheduleSchema.shape,
+    },
+    async ({ id }) => {
+      const heartbeat = await requireScheduleTarget(id, "agent");
+      return {
+        content: [],
+        structuredContent: ensureValidJson(heartbeat),
+      };
+    },
+  );
+
+  registerTool(
+    "heartbeat_logs",
+    {
+      title: "Heartbeat logs",
+      description:
+        "Return the run history for one heartbeat: when it fired, whether it was delivered, and why it was not.",
+      inputSchema: {
+        id: z.string(),
+      },
+      outputSchema: {
+        runs: z.array(ScheduleRunSchema),
+      },
+    },
+    async ({ id }) => {
+      if (!scheduleService) {
+        throw new Error("Schedule service is not configured");
+      }
+
+      await requireScheduleTarget(id, "agent");
+      const runs = await scheduleService.logs(id);
+      return {
+        content: [],
+        structuredContent: ensureValidJson({ runs }),
+      };
+    },
+  );
+
+  registerTool(
     "create_heartbeat",
     {
       title: "Create heartbeat",
-      description: "Create a recurring heartbeat that sends you a prompt on a cron cadence.",
+      description:
+        "Create a recurring heartbeat that sends you a prompt on a cron cadence. Reusing the name of an existing heartbeat of yours replaces that heartbeat in place and returns the same id — do not delete the old id afterwards, it is the new heartbeat.",
       inputSchema: z
         .object({
           prompt: z.string().trim().min(1, "prompt is required"),
@@ -3106,6 +3154,43 @@ function createToolCatalog(
       return {
         content: [],
         structuredContent: ensureValidJson({ schedules }),
+      };
+    },
+  );
+
+  registerTool(
+    "list_heartbeats",
+    {
+      title: "List heartbeats",
+      description:
+        "List the recurring prompts the daemon delivers into existing agents, including the ones this session armed on itself. Use the id with heartbeat_logs for run history (or inspect_heartbeat for the full record), or delete_heartbeat to stop one.",
+      inputSchema: {
+        agentId: z
+          .string()
+          .optional()
+          .describe(
+            "Only heartbeats firing into this agent. Omit for every heartbeat on the host.",
+          ),
+      },
+      outputSchema: {
+        heartbeats: z.array(ScheduleSummarySchema),
+      },
+    },
+    async ({ agentId }) => {
+      if (!scheduleService) {
+        throw new Error("Schedule service is not configured");
+      }
+
+      const heartbeats = (await scheduleService.list())
+        .filter(
+          (schedule) =>
+            schedule.target.type === "agent" &&
+            (agentId === undefined || schedule.target.agentId === agentId),
+        )
+        .map((schedule) => toScheduleSummary(schedule));
+      return {
+        content: [],
+        structuredContent: ensureValidJson({ heartbeats }),
       };
     },
   );
