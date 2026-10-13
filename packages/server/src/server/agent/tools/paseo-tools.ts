@@ -1063,7 +1063,7 @@ function createToolCatalog(
 
   const buildCallerAgentScheduleConfig = (
     callerAgent: NonNullable<ReturnType<typeof resolveCallerAgent>>,
-    params?: { provider?: string; cwd?: string },
+    params?: { provider?: string; cwd?: string; modeId?: string },
   ) => {
     const hasProviderOverride = params?.provider !== undefined;
     const resolvedProviderModel = hasProviderOverride
@@ -1079,14 +1079,17 @@ function createToolCatalog(
     } else if (!hasProviderOverride && callerAgent.config.model) {
       resolvedModel = callerAgent.config.model;
     }
+    // An explicit modeId wins; the caller's mode is only meaningful to the same provider.
+    let resolvedModeId: string | undefined;
+    if (params?.modeId) {
+      resolvedModeId = params.modeId;
+    } else if (callerAgent.provider === resolvedProvider) {
+      resolvedModeId = callerAgent.currentModeId ?? undefined;
+    }
     return {
       provider: resolvedProvider,
       cwd: params?.cwd?.trim() ? expandUserPath(params.cwd) : callerAgent.cwd,
-      ...(callerAgent.currentModeId && callerAgent.provider === resolvedProvider
-        ? {
-            modeId: callerAgent.currentModeId,
-          }
-        : {}),
+      ...(resolvedModeId ? { modeId: resolvedModeId } : {}),
       ...(resolvedModel ? { model: resolvedModel } : {}),
       ...buildCallerAgentScheduleConfigExtras(callerAgent, resolvedProvider),
     };
@@ -1097,6 +1100,7 @@ function createToolCatalog(
     cwd?: string;
     isolation?: "local" | "worktree";
     archiveOnFinish?: boolean;
+    modeId?: string;
   }) => {
     const archiveOnFinish =
       params?.archiveOnFinish === undefined ? {} : { archiveOnFinish: params.archiveOnFinish };
@@ -1125,6 +1129,7 @@ function createToolCatalog(
       config: {
         provider: resolvedProviderModel.provider,
         cwd: params?.cwd?.trim() ? expandUserPath(params.cwd) : process.cwd(),
+        ...(params?.modeId ? { modeId: params.modeId } : {}),
         ...(resolvedProviderModel.model ? { model: resolvedProviderModel.model } : {}),
         ...(params?.isolation ? { isolation: params.isolation } : {}),
         ...archiveOnFinish,
@@ -2919,6 +2924,14 @@ function createToolCatalog(
             .describe(
               "Archive each run's workspace and agent when the run ends. Defaults to true; pass false to keep them active.",
             ),
+          modeId: z
+            .string()
+            .trim()
+            .min(1)
+            .optional()
+            .describe(
+              "Session mode for each run's new agent. Defaults to the caller's mode when the provider matches.",
+            ),
           maxRuns: z.number().int().positive().optional(),
           expiresIn: scheduleDurationInputSchema.optional(),
         })
@@ -2934,6 +2947,7 @@ function createToolCatalog(
       cwd,
       isolation,
       archiveOnFinish,
+      modeId,
       maxRuns,
       expiresIn,
     }) => {
@@ -2948,7 +2962,7 @@ function createToolCatalog(
           cron,
           ...(timezone !== undefined ? { timezone } : {}),
         }),
-        target: resolveNewAgentScheduleTarget({ provider, cwd, isolation, archiveOnFinish }),
+        target: resolveNewAgentScheduleTarget({ provider, cwd, isolation, archiveOnFinish, modeId }),
         ...(name?.trim() ? { name: name.trim() } : {}),
         ...(maxRuns === undefined ? {} : { maxRuns }),
         ...(expiresAt === undefined ? {} : { expiresAt }),
