@@ -255,6 +255,17 @@ Returns `{ status, snapshot }` containing lifecycle state, capabilities, backgro
 
 :::
 
+:::entry[`get_agent_usage` — Get an agent's cumulative usage {#get_agent_usage}]
+**Scope**: `both` · **Group**: `orchestration` · **Permission**: `workspace.read`
+
+Returns an agent's cumulative tokens and cost over its completed turns. A `null` figure is unknown, not zero; `complete: false` means some counted turn reported no figure, so that sum is a lower bound. The turn in flight is not included. `providerNotes` says what the numbers mean for the agent's provider.
+
+| Parameter | Type     | Required  | Description                                                  |
+| --------- | -------- | --------- | ------------------------------------------------------------ |
+| `agentId` | `string` | Top-level | Agent to read. Defaults to the calling agent in agent scope. |
+
+:::
+
 :::entry[`get_agent_activity` — Get curated agent timeline summary {#get_agent_activity}]
 **Scope**: `both` · **Group**: `orchestration` · **Permission**: `workspace.read`
 
@@ -306,6 +317,17 @@ Soft-deletes an agent, interrupting an active run if needed, and removes it from
 | Parameter | Type     | Required | Description                          |
 | --------- | -------- | -------- | ------------------------------------ |
 | `agentId` | `string` | Yes      | Full agent UUID or unique ID prefix. |
+
+:::
+
+:::entry[`detach_agent` — Detach an agent from its parent {#detach_agent}]
+**Scope**: `both` · **Group**: `orchestration` · **Permission**: `workspace.write`
+
+Removes an agent's parent link so archiving its former parent no longer archives it. A supervisor about to be replaced or archived detaches each agent it started. The agent keeps running and keeps its `cwd` and workspace. Fails if the agent is unknown, archived, or has no parent. Returns `{ agentId, previousParentAgentId }`.
+
+| Parameter | Type     | Required | Description                       |
+| --------- | -------- | -------- | --------------------------------- |
+| `agentId` | `string` | Yes      | Agent to detach from its parent.  |
 
 :::
 
@@ -488,6 +510,8 @@ Creates a cron schedule that starts a fresh agent on every run. Run workspaces a
 | `archiveOnFinish` | `boolean`               | No        | Archive each run's workspace and agent when the run ends (**Archive on finish**). Default: `true`; pass `archiveOnFinish: false` to keep them active. |
 | `maxRuns`         | `integer`               | No        | Maximum number of runs (positive integer).                                                                                                            |
 | `expiresIn`       | `string`                | No        | Relative expiry duration: integer seconds (for example `"3600"`) or `s`/`m`/`h` units (for example `"30s"`, `"5m"`, `"2h30m"`).                       |
+| `modeId`          | `string`                | No        | Session mode for each run. Wins over the mode inherited from the caller.                                                                              |
+| `runTimeout`      | `string`                | No        | Longest a single run may take before it fails with a timeout error (for example `30m`). Omit for no limit.                                            |
 
 :::
 
@@ -586,10 +610,10 @@ Runs a new-agent schedule once immediately without altering its cron cadence.
 
 :::
 
-:::entry[`create_heartbeat` — Create a heartbeat for the current agent {#create_heartbeat}]
+:::entry[`create_heartbeat` — Create a heartbeat {#create_heartbeat}]
 **Scope**: `agent` · **Group**: `schedules` · **Permission**: `automation.manage`
 
-Creates a recurring cron prompt delivered back into the calling agent's own conversation.
+Creates a recurring cron prompt delivered into the calling agent's own conversation, or into another active agent with `agentId`. Reusing the name of an existing heartbeat on the same target replaces it in place and returns the same id; the same name on a different target is a separate heartbeat. `createdByAgentId` is the agent whose call last created or replaced it.
 
 | Parameter   | Type      | Required | Description                                                      |
 | ----------- | --------- | -------- | ---------------------------------------------------------------- |
@@ -599,17 +623,19 @@ Creates a recurring cron prompt delivered back into the calling agent's own conv
 | `name`      | `string`  | No       | Optional heartbeat name.                                         |
 | `maxRuns`   | `integer` | No       | Maximum number of ticks (positive integer).                      |
 | `expiresIn` | `string`  | No       | Relative expiry duration (integer seconds or `s`/`m`/`h` units). |
+| `runTimeout` | `string` | No       | Longest a single run may take (for example `30m`). Omit for no limit. |
+| `agentId`   | `string`  | No       | Agent the heartbeat fires into. Defaults to the caller. Must be an existing, non-archived agent. |
 
 :::
 
 :::entry[`delete_heartbeat` — Delete a heartbeat {#delete_heartbeat}]
 **Scope**: `agent` · **Group**: `schedules` · **Permission**: `automation.manage`
 
-Deletes one of the calling agent's heartbeats. To change a heartbeat from MCP, delete it and create a replacement.
+Deletes any heartbeat by id, whichever agent it fires into, and withdraws any delivery still waiting to start. MCP has no heartbeat update tool: create again with the same name, or delete and create a replacement.
 
-| Parameter | Type     | Required | Description                              |
-| --------- | -------- | -------- | ---------------------------------------- |
-| `id`      | `string` | Yes      | Heartbeat ID owned by the calling agent. |
+| Parameter | Type     | Required | Description   |
+| --------- | -------- | -------- | ------------- |
+| `id`      | `string` | Yes      | Heartbeat ID. |
 
 :::
 
@@ -646,7 +672,7 @@ Returns one heartbeat's runs (`runs`): when it fired, and why a fire was not del
 
 :::
 
-Heartbeat IDs are inspected with `inspect_heartbeat` and `heartbeat_logs`; the schedule verbs reject them, because each verb is scoped to one target type. A fire that finds its target agent mid-run is refused and recorded as a failed run, and a failed run still counts against `maxRuns`: a heartbeat armed on a busy session can exhaust its budget without ever delivering a prompt.
+Heartbeat IDs are inspected with `inspect_heartbeat` and `heartbeat_logs`; the schedule verbs reject them, because each verb is scoped to one target type. A fire that finds its target mid-turn waits for an idle turn. If the target is still busy when the next fire comes due, or when the heartbeat's `runTimeout` passes if that is sooner, the run is recorded as failed with `delivered: false` and does not count against `maxRuns`; `heartbeat_logs` shows which runs were delivered. A run that hits `runTimeout` is a failed run with a timeout error, and it does count.
 
 ## Change requests {#change-requests}
 

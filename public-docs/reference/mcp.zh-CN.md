@@ -255,6 +255,17 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 :::
 
+:::entry[`get_agent_usage` — 获取 Agent 累计用量 {#get_agent_usage}]
+**作用域**：`both` · **分组**：`orchestration` · **权限**：`workspace.read`
+
+返回 Agent 在已完成轮次中累计的 token 与费用。值为 `null` 表示未知，而非零；`complete: false` 表示某个已计入的轮次没有报告数值，因此该总和只是下限。进行中的轮次不计入。`providerNotes` 说明这些数字对该 Agent 的 Provider 意味着什么。
+
+| 参数      | 类型     | 必填         | 说明                                            |
+| --------- | -------- | ------------ | ----------------------------------------------- |
+| `agentId` | `string` | 顶层调用必填 | 要读取的 Agent。在 Agent 作用域中默认为调用方。 |
+
+:::
+
 :::entry[`get_agent_activity` — 获取整理后的 Agent 时间线摘要 {#get_agent_activity}]
 **作用域**：`both` · **分组**：`orchestration` · **权限**：`workspace.read`
 
@@ -306,6 +317,17 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 | 参数      | 类型     | 必填 | 说明                             |
 | --------- | -------- | ---- | -------------------------------- |
 | `agentId` | `string` | 是   | 完整 Agent UUID 或唯一 ID 前缀。 |
+
+:::
+
+:::entry[`detach_agent` — 将 Agent 与父 Agent 分离 {#detach_agent}]
+**作用域**：`both` · **分组**：`orchestration` · **权限**：`workspace.write`
+
+移除 Agent 的父级关联，此后归档其原父 Agent 不会再归档它。即将被替换或归档的监督 Agent 用它让自己启动的 Agent 继续存活。Agent 继续运行，保留其 `cwd` 与工作区。Agent 不存在、已归档或没有父 Agent 时失败。返回 `{ agentId, previousParentAgentId }`。
+
+| 参数      | 类型     | 必填 | 说明                        |
+| --------- | -------- | ---- | --------------------------- |
+| `agentId` | `string` | 是   | 要与父 Agent 分离的 Agent。 |
 
 :::
 
@@ -488,6 +510,8 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 | `archiveOnFinish` | `boolean`               | 否           | 运行结束后是否归档该次运行的工作区与 Agent（**Archive on finish**）。默认 `true`；传入 `archiveOnFinish: false` 保持活跃。 |
 | `maxRuns`         | `integer`               | 否           | 最大运行次数（正整数）。                                                                                                   |
 | `expiresIn`       | `string`                | 否           | 相对过期时长：整数秒（例如 `"3600"`）或 `s`/`m`/`h` 组合（例如 `"30s"`、`"5m"`、`"2h30m"`）。                              |
+| `modeId`          | `string`                | 否           | 每次运行的会话模式，优先于从调用方继承的模式。                                                                             |
+| `runTimeout`      | `string`                | 否           | 单次运行的最长时长，超时即以超时错误失败（例如 `30m`）。省略表示不限制。                                                   |
 
 :::
 
@@ -586,30 +610,32 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 :::
 
-:::entry[`create_heartbeat` — 为当前 Agent 创建 Heartbeat {#create_heartbeat}]
-**作用域**：`agent` · **分组**：`schedules` · **权限**：`automation.manage`
+:::entry[`create_heartbeat` — 创建 Heartbeat {#create_heartbeat}]
+**作用域**：`both` · **分组**：`schedules` · **权限**：`automation.manage`
 
-创建按 cron 周期发送回调用方 Agent 自身会话的提示词。
+创建按 cron 周期发送到调用方 Agent 自身会话的提示词，或通过 `agentId` 发送到另一个活跃 Agent。顶层调用方（例如另一个守护进程上的监督 Agent）没有可默认的会话，必须传入 `agentId`，此时 heartbeat 不记录创建者 Agent。在同一目标上复用已有 heartbeat 的名称会原地替换它并返回相同 ID；不同目标上的同名 heartbeat 彼此独立。
 
-| 参数        | 类型      | 必填 | 说明                                        |
-| ----------- | --------- | ---- | ------------------------------------------- |
-| `prompt`    | `string`  | 是   | 每次触发时发送的提示词。                    |
-| `cron`      | `string`  | 是   | 五字段 cron 表达式。                        |
-| `timezone`  | `string`  | 否   | IANA 时区（默认 `UTC`）。                   |
-| `name`      | `string`  | 否   | 可选 heartbeat 名称。                       |
-| `maxRuns`   | `integer` | 否   | 最大触发次数（正整数）。                    |
-| `expiresIn` | `string`  | 否   | 相对过期时长（整数秒或 `s`/`m`/`h` 单位）。 |
+| 参数         | 类型      | 必填         | 说明                                                                                  |
+| ------------ | --------- | ------------ | ------------------------------------------------------------------------------------- |
+| `prompt`     | `string`  | 是           | 每次触发时发送的提示词。                                                              |
+| `cron`       | `string`  | 是           | 五字段 cron 表达式。                                                                  |
+| `timezone`   | `string`  | 否           | IANA 时区（默认 `UTC`）。                                                             |
+| `name`       | `string`  | 否           | 可选 heartbeat 名称。                                                                 |
+| `maxRuns`    | `integer` | 否           | 最大触发次数（正整数）。                                                              |
+| `expiresIn`  | `string`  | 否           | 相对过期时长（整数秒或 `s`/`m`/`h` 单位）。                                           |
+| `runTimeout` | `string`  | 否           | 单次运行的最长时长（例如 `30m`）。省略表示不限制。                                    |
+| `agentId`    | `string`  | 顶层调用必填 | heartbeat 发送到的 Agent。在 Agent 作用域中默认为调用方。必须是存在且未归档的 Agent。 |
 
 :::
 
 :::entry[`delete_heartbeat` — 删除 Heartbeat {#delete_heartbeat}]
-**作用域**：`agent` · **分组**：`schedules` · **权限**：`automation.manage`
+**作用域**：`both` · **分组**：`schedules` · **权限**：`automation.manage`
 
-删除属于调用方 Agent 的一个 heartbeat。通过 MCP 修改 heartbeat 时，请先删除再新建。
+按 ID 删除任意 heartbeat，无论它发送到哪个 Agent，并撤回仍在等待开始的投递。MCP 没有 heartbeat 更新工具：用相同名称重新创建，或先删除再新建。
 
-| 参数 | 类型     | 必填 | 说明                               |
-| ---- | -------- | ---- | ---------------------------------- |
-| `id` | `string` | 是   | 属于调用方 Agent 的 heartbeat ID。 |
+| 参数 | 类型     | 必填 | 说明           |
+| ---- | -------- | ---- | -------------- |
+| `id` | `string` | 是   | Heartbeat ID。 |
 
 :::
 
@@ -646,7 +672,7 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 :::
 
-Heartbeat ID 使用 `inspect_heartbeat` 和 `heartbeat_logs` 查看；schedule 系列工具会拒绝它们，因为每个工具只作用于一种目标类型。
+Heartbeat ID 使用 `inspect_heartbeat` 和 `heartbeat_logs` 查看；schedule 系列工具会拒绝它们，因为每个工具只作用于一种目标类型。触发时若目标正处于轮次中，会等待其空闲。若到下一次触发时（或 heartbeat 的 `runTimeout` 先到期时）目标仍忙，该次运行记为失败且 `delivered: false`，不计入 `maxRuns`；`heartbeat_logs` 显示哪些运行已送达。达到 `runTimeout` 的运行记为超时失败，并计入次数。
 
 ## 变更请求 {#change-requests}
 
