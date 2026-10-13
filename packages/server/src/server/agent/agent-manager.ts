@@ -103,6 +103,7 @@ import {
   toStoredAgentRecord,
 } from "./agent-projections.js";
 import { sanitizeAgentMetrics, withModelMetric } from "./agent-metrics.js";
+import { foldTurnUsage, type AgentUsageTotals } from "./agent-usage-totals.js";
 import {
   applyProviderOptionsPatch,
   exposeFeatureValuesToHook,
@@ -1014,6 +1015,12 @@ interface ManagedAgentBase {
   lastUsage?: AgentUsage;
   /** Provider-owned session metrics, replaced whole on every provider update. */
   sessionMetrics?: AgentMetric[];
+  /**
+   * Cumulative spend over completed turns, folded from `turn_completed.turnUsage`. Unlike
+   * lastUsage (a replaceable context-occupancy snapshot) this only ever grows, is persisted on
+   * the agent record, and excludes any turn still in flight.
+   */
+  usageTotals?: AgentUsageTotals;
   lastError?: string;
   lastSettledTurnId?: string | null;
   /**
@@ -1645,6 +1652,9 @@ export class AgentManager {
   private paseoToolCatalogFactory: PaseoToolCatalogFactory | null = null;
   private hasActiveVoiceTools: (agentId: string) => boolean = () => false;
   private readonly paseoToolPolicies = new Map<string, ProviderPaseoToolsPolicy | undefined>();
+  // Keyed by session instance, not agent id: provider turn ids restart at every new session
+  // (daemon restart, reload), so a persisted or agent-wide set would mistake a fresh turn for a replay.
+  private readonly countedUsageTurnIds = new WeakMap<object, Set<string>>();
   private readonly resolvePaseoToolPolicy: (
     provider: AgentProvider,
   ) => ProviderPaseoToolsPolicy | undefined;
@@ -7965,6 +7975,8 @@ export class AgentManager {
         inMemory: config.internal === true,
         options,
       });
+      // Totals live on the stored record; the snapshot persisted below must not overwrite them.
+      const storedUsageTotals = await this.readStoredUsageTotals(resolvedAgentId);
 
       const managed = this.buildManagedAgentForRegister({
         resolvedAgentId,
@@ -7982,6 +7994,7 @@ export class AgentManager {
           options.sessionMetrics === undefined
             ? { ...options, sessionMetrics: timelineInit.sessionMetrics }
             : options,
+        usageTotals: storedUsageTotals,
       });
 
       this.assertAcceptingAgentRegistrations();
@@ -8252,8 +8265,17 @@ export class AgentManager {
           launchEnv?: Record<string, string>;
         }
       | undefined;
+    usageTotals?: AgentUsageTotals;
   }): ActiveManagedAgent {
-    const { resolvedAgentId, session, config, effectiveOptions, now, options = {} } = params;
+    const {
+      resolvedAgentId,
+      session,
+      config,
+      effectiveOptions,
+      now,
+      options = {},
+      usageTotals,
+    } = params;
     return {
       id: resolvedAgentId,
       provider: config.provider,
@@ -8295,6 +8317,7 @@ export class AgentManager {
       lastUserMessageAt: options.lastUserMessageAt ?? null,
       lastUsage: options.lastUsage,
       sessionMetrics: options.sessionMetrics,
+      usageTotals,
       lastError: options.lastError,
       lastSettledTurnId: options.lastSettledTurnId ?? null,
       attention: resolveInitialAttention(options.attention),
@@ -9123,6 +9146,7 @@ export class AgentManager {
           event,
           eventTurnId,
           terminalDisposition,
+          fromHistory: options?.fromHistory === true,
         });
         return undefined;
       case "turn_failed":
@@ -9214,8 +9238,9 @@ export class AgentManager {
     event: Extract<AgentStreamEvent, { type: "turn_completed" }>;
     eventTurnId: string | undefined;
     terminalDisposition: ActiveTurnTerminalDisposition;
+    fromHistory: boolean;
   }): void {
-    const { agent, event, eventTurnId, terminalDisposition } = params;
+    const { agent, event, eventTurnId, terminalDisposition, fromHistory } = params;
     this.logger.trace(
       {
         agentId: agent.id,
@@ -9227,6 +9252,12 @@ export class AgentManager {
       },
       "agent.manager.turn.completed",
     );
+    // Spend is counted before the stale check: a terminal for a superseded turn that carries
+    // figures still reports money that was spent, and the per-session turn-id set is what
+    // rejects a true replay. A stale terminal with no figures is noise, not a counted turn.
+    if (!fromHistory && (terminalDisposition !== "stale" || event.turnUsage)) {
+      this.recordCompletedTurnUsage(agent, event, eventTurnId);
+    }
     if (terminalDisposition === "stale") return;
     if (event.usage) {
       agent.lastUsage = { ...agent.lastUsage, ...event.usage };
@@ -9236,6 +9267,32 @@ export class AgentManager {
     // it from the completion event.
     agent.lastError = agent.historySaveError;
     void this.refreshRuntimeInfo(agent);
+  }
+
+  private async readStoredUsageTotals(agentId: string): Promise<AgentUsageTotals | undefined> {
+    return (await this.registry?.get(agentId))?.usageTotals;
+  }
+
+  private recordCompletedTurnUsage(
+    agent: ActiveManagedAgent,
+    event: Extract<AgentStreamEvent, { type: "turn_completed" }>,
+    turnId: string | undefined,
+  ): void {
+    if (turnId) {
+      let counted = this.countedUsageTurnIds.get(agent.session);
+      if (!counted) {
+        counted = new Set();
+        this.countedUsageTurnIds.set(agent.session, counted);
+      }
+      if (counted.has(turnId)) {
+        return;
+      }
+      counted.add(turnId);
+      if (counted.size > 500) {
+        counted.delete(counted.values().next().value as string);
+      }
+    }
+    agent.usageTotals = foldTurnUsage(agent.usageTotals, event.turnUsage);
   }
 
   private async onStreamTurnFailed(params: {
