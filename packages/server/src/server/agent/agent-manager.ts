@@ -4420,18 +4420,22 @@ export class AgentManager {
     agentId: string,
     prompt: AgentPromptInput,
     options?: AgentPromptSubmissionOptions,
+    signal?: AbortSignal,
   ): Promise<AgentRunResult> {
+    signal?.throwIfAborted();
     try {
       return await this.runAgentOnce(agentId, prompt, options);
     } catch (error) {
       if (!isStaleProviderSessionError(error)) {
         throw error;
       }
+      signal?.throwIfAborted();
       this.logger.info(
         { agentId, err: error },
         "Provider session went stale during runAgent; reopening from persistence",
       );
       await this.reloadAgentSession(agentId);
+      signal?.throwIfAborted();
       return await this.runAgentOnce(agentId, prompt, options);
     }
   }
