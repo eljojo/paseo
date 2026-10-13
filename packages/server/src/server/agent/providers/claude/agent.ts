@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { ClaudeResultMeter } from "./metrics.js";
+import { ClaudeResultMeter, type ClaudeResultMetrics } from "./metrics.js";
 import { ClaudeRuntimeSafety } from "./runtime-safety.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
@@ -133,7 +133,6 @@ import {
   type AgentOptionControl,
   type AgentLaunchContext,
   type AgentMetadata,
-  type AgentMetric,
   type AgentMode,
   type AgentModelDefinition,
   type AgentPermissionRequest,
@@ -4088,7 +4087,7 @@ class ClaudeAgentSession implements AgentSession {
       this.dispatchEvents([{ type: "background_work", provider: "claude", items: null }]);
       // A fresh Claude process has no turn of its own in flight.
       this.mainTurnInFlight = false;
-      this.resultMeter.queryStarted();
+      this.resultMeter.queryStarted(options.resume !== undefined);
       query = claudeQuery(
         { prompt: input.iterable, options },
         {
@@ -5667,7 +5666,7 @@ class ClaudeAgentSession implements AgentSession {
       message,
       this.lastRuntimeModel ?? this.config.model ?? null,
     );
-    this.appendTurnOutcomeEvents(message, metrics.turn, events);
+    this.appendTurnOutcomeEvents(message, metrics, events);
     if (metrics.session?.length) {
       events.push({
         type: "session_metrics_updated",
@@ -5679,7 +5678,7 @@ class ClaudeAgentSession implements AgentSession {
 
   private appendTurnOutcomeEvents(
     message: Extract<SDKMessage, { type: "result" }>,
-    turnMetrics: AgentMetric[],
+    metrics: ClaudeResultMetrics,
     events: AgentStreamEvent[],
   ): void {
     const usage = this.convertUsage(message);
@@ -5725,7 +5724,13 @@ class ClaudeAgentSession implements AgentSession {
           },
         });
       }
-      events.push({ type: "turn_completed", provider: "claude", usage, metrics: turnMetrics });
+      events.push({
+        type: "turn_completed",
+        provider: "claude",
+        usage,
+        metrics: metrics.turn,
+        turnUsage: metrics.turnUsage,
+      });
       return;
     }
     const errorMessage =

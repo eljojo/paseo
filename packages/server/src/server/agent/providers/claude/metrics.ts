@@ -1,5 +1,5 @@
 import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentMetric } from "../../agent-sdk-types.js";
+import type { AgentMetric, AgentTurnUsage } from "../../agent-sdk-types.js";
 import { formatMetricDuration } from "../metrics.js";
 import { cacheMetric, costMetric, type MeasuredTokens, tokensMetric } from "../turn-metrics.js";
 
@@ -31,24 +31,31 @@ function turnTokens(result: SDKResultMessage): MeasuredTokens | null {
   };
 }
 
-/** Every model the session called, subagents included, since the SDK started counting. */
-function sessionTokens(result: SDKResultMessage): { input: number; output: number } | null {
-  let input = 0;
-  let output = 0;
-  for (const usage of Object.values(result.modelUsage ?? {})) {
-    const modelInput = amount(usage?.inputTokens);
-    const modelOutput = amount(usage?.outputTokens);
-    if (modelInput === null || modelOutput === null) return null;
-    input += modelInput;
-    output += modelOutput;
+const MODEL_USAGE_FIELDS = [
+  ["inputTokens", "inputTokens"],
+  ["outputTokens", "outputTokens"],
+  ["cacheReadInputTokens", "cacheReadTokens"],
+  ["cacheCreationInputTokens", "cacheWriteTokens"],
+] as const;
+
+/** Every model the session called, including subagents and compaction. */
+function sessionUsage(result: SDKResultMessage, costUsd: number | null): AgentTurnUsage {
+  const totals: AgentTurnUsage = costUsd === null ? {} : { costUsd };
+  const models = Object.values(result.modelUsage ?? {});
+  for (const [source, field] of MODEL_USAGE_FIELDS) {
+    const amounts = models.map((model) => amount(model?.[source]));
+    if (amounts.length > 0 && amounts.every((value) => value !== null)) {
+      totals[field] = amounts.reduce((sum, value) => sum + value, 0);
+    }
   }
-  return { input, output };
+  return totals;
 }
 
 export interface ClaudeResultMetrics {
   turn: AgentMetric[];
   /** Null for a result whose totals are not the session's: Claude zeroes them on a crash. */
   session: AgentMetric[] | null;
+  turnUsage?: AgentTurnUsage;
 }
 
 /**
@@ -57,10 +64,27 @@ export interface ClaudeResultMetrics {
  */
 export class ClaudeResultMeter {
   private totalCostUsd: number | null = null;
+  private lastCompletedTotals: AgentTurnUsage = {};
+  private startedFresh = false;
 
-  /** A new query() may start its running total from a saved one, so no change is known yet. */
-  queryStarted(): void {
+  queryStarted(resuming: boolean): void {
     this.totalCostUsd = null;
+    this.lastCompletedTotals = {};
+    this.startedFresh = !resuming;
+  }
+
+  private usageSinceCompletion(totals: AgentTurnUsage): AgentTurnUsage | undefined {
+    const usage: AgentTurnUsage = {};
+    for (const [field, total] of Object.entries(totals) as [keyof AgentTurnUsage, number][]) {
+      const previous = this.lastCompletedTotals[field] ?? (this.startedFresh ? 0 : undefined);
+      // A resumed query starts with the transcript's totals. After /clear the counter restarts.
+      if (previous === undefined) continue;
+      const delta = total >= previous ? total - previous : total;
+      usage[field] = Math.round(delta * 1e10) / 1e10;
+    }
+    // Failed turns remain in the cumulative counter and are included at the next completion.
+    this.lastCompletedTotals = { ...this.lastCompletedTotals, ...totals };
+    return Object.keys(usage).length > 0 ? usage : undefined;
   }
 
   observe(result: SDKResultMessage, model: string | null): ClaudeResultMetrics {
@@ -82,11 +106,14 @@ export class ClaudeResultMeter {
       ...costMetric(turnCost),
     ];
     if (result.subtype !== "success") return { turn, session: null };
-    const totals = sessionTokens(result);
+    const totals = sessionUsage(result, total);
+    const turnUsage = result.is_error ? undefined : this.usageSinceCompletion(totals);
+    const { inputTokens: input, outputTokens: output } = totals;
     return {
       turn,
+      ...(turnUsage ? { turnUsage } : {}),
       session: [
-        ...(totals ? tokensMetric(totals) : []),
+        ...(input !== undefined && output !== undefined ? tokensMetric({ input, output }) : []),
         ...(tokens ? cacheMetric(tokens, "Cache (last turn)") : []),
         ...costMetric(total),
       ],

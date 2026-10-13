@@ -39,7 +39,7 @@ function result(fields: Record<string, unknown> = {}): SDKResultMessage {
 describe("Claude result metrics", () => {
   test("a turn reports its model, timing, steps, tokens and cache, and the session its totals", () => {
     const meter = new ClaudeResultMeter();
-    meter.queryStarted();
+    meter.queryStarted(true);
     expect(meter.observe(result(), "claude-sonnet-4-6")).toEqual({
       turn: [
         { label: "Model", value: "claude-sonnet-4-6" },
@@ -62,7 +62,7 @@ describe("Claude result metrics", () => {
 
   test("a turn's cost is the change in the query's running total", () => {
     const meter = new ClaudeResultMeter();
-    meter.queryStarted();
+    meter.queryStarted(true);
     meter.observe(result({ total_cost_usd: 0.05 }), null);
     const cost = (fields: Record<string, unknown>) =>
       meter.observe(result(fields), null).turn.find((metric) => metric.label === "Cost")?.value;
@@ -73,7 +73,7 @@ describe("Claude result metrics", () => {
     // A cleared session restarts the total.
     expect(cost({ total_cost_usd: 0.01 })).toBeUndefined();
     expect(cost({ total_cost_usd: 0.015 })).toBe("$0.005");
-    meter.queryStarted();
+    meter.queryStarted(true);
     expect(cost({ total_cost_usd: 0.2 })).toBeUndefined();
   });
 

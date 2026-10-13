@@ -17,6 +17,7 @@ import type { AgentSessionConfig } from "./agent-sdk-types.js";
 import { AgentOwnerSchema, daemonExecutionKey, type DaemonAgentOwner } from "./agent-owner.js";
 import { controlsFromFeatures } from "@getpaseo/protocol/option-controls";
 import { foldFeatureValues } from "./option-controls.js";
+import { AgentUsageTotalsSchema } from "./agent-usage-totals.js";
 
 const SERIALIZABLE_CONFIG_SCHEMA = z
   .object({
@@ -91,6 +92,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   background: z.boolean().optional(),
   archivedAt: z.string().nullable().optional(),
   owner: AgentOwnerSchema.optional(),
+  usageTotals: AgentUsageTotalsSchema.optional(),
 });
 
 export type SerializableAgentConfig = Pick<
@@ -194,6 +196,8 @@ function mergeStoredAgentSnapshot(
   }
   record.resumeOnStartup =
     Boolean(existing?.resumeOnStartup) && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
+  // An agent object that never loaded its totals must not erase what the record holds.
+  record.usageTotals ??= existing?.usageTotals;
   return record;
 }
 
