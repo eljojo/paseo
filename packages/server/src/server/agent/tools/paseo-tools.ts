@@ -3071,7 +3071,7 @@ function createToolCatalog(
     {
       title: "List agents",
       description:
-        "List recent agents as compact summaries across the host. Supports search query, workspaceId, cwd, statuses, and labels filtering, bounded by limit (default 20, max 100).",
+        "List agents on this host as compact summaries. With no arguments it lists every unarchived agent on the host, background agents (those started by another agent) included. Supports search query, workspaceId, cwd, statuses, and labels filtering, bounded by limit (default 20, max 100). leftOut says how many agents the answer did not include, and why.",
       inputSchema: {
         query: z
           .string()
@@ -3098,9 +3098,9 @@ function createToolCatalog(
         includeBackground: z
           .boolean()
           .optional()
-          .default(false)
+          .default(true)
           .describe(
-            "Include background agents and agents in background workspaces (defaults to false).",
+            "Include background agents and agents in background workspaces (defaults to true).",
           ),
         limit: z
           .number()
@@ -3115,6 +3115,12 @@ function createToolCatalog(
         agents: z.array(AgentDiscoveryItemSchema),
         totalCount: z.number().int().nonnegative(),
         hasMore: z.boolean(),
+        leftOut: z.object({
+          background: z.number().int(),
+          archived: z.number().int(),
+          notMatching: z.number().int(),
+          overLimit: z.number().int(),
+        }),
       },
     },
     async ({
@@ -3124,20 +3130,33 @@ function createToolCatalog(
       statuses,
       labels,
       includeArchived = false,
-      includeBackground = false,
+      includeBackground = true,
       limit = 20,
     }) => {
-      const result = await getAgentDirectory().queryAgents({
-        query: query?.trim() || undefined,
-        order: "attention",
-        workspaceId: workspaceId?.trim() || undefined,
-        cwd: cwd?.trim() || undefined,
-        statuses,
-        labels,
-        includeArchived,
-        includeBackground,
-        limit,
-      });
+      const directory = getAgentDirectory();
+      // Counted once per agent, under the first filter that dropped it: the background and
+      // archive filters first, then the caller's query, workspaceId, cwd and statuses.
+      let excluded = { background: 0, archived: 0 };
+      let loaded = 0;
+      const result = await directory.queryAgents(
+        {
+          query: query?.trim() || undefined,
+          order: "attention",
+          workspaceId: workspaceId?.trim() || undefined,
+          cwd: cwd?.trim() || undefined,
+          statuses,
+          labels,
+          includeArchived,
+          includeBackground,
+          limit,
+        },
+        async (filter) => {
+          const selection = await directory.listWithExclusions(filter);
+          excluded = selection.excluded;
+          loaded = selection.agents.length;
+          return selection.agents;
+        },
+      );
 
       return {
         content: [],
@@ -3145,6 +3164,11 @@ function createToolCatalog(
           agents: result.entries.map((entry) => toAgentMcpListItem(entry.agent)),
           totalCount: result.totalCount,
           hasMore: result.hasMore,
+          leftOut: {
+            ...excluded,
+            notMatching: Math.max(0, loaded - result.totalCount),
+            overLimit: result.totalCount - result.entries.length,
+          },
         }),
       };
     },

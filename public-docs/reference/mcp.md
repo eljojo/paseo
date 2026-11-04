@@ -282,7 +282,7 @@ Returns recent timeline entries as a curated summary (`{ agentId, updateCount, c
 :::entry[`list_agents` — List agents across a host {#list_agents}]
 **Scope**: `both` · **Group**: `orchestration` · **Permission**: `workspace.read`
 
-Lists agents as compact rows ordered by attention. Returns `{ agents, totalCount, hasMore }`.
+Lists agents as compact rows ordered by attention. With no arguments it lists every unarchived agent on the host, background agents included. Returns `{ agents, totalCount, hasMore, leftOut }`. `leftOut` counts the agents the answer did not include, each once under the first filter that dropped it: `background`, `archived`, `notMatching` (the caller's `query`, `workspaceId`, `cwd`, or `statuses`), then `overLimit`.
 
 | Parameter           | Type                                                                  | Required | Description                                                                                      |
 | ------------------- | --------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
@@ -292,7 +292,7 @@ Lists agents as compact rows ordered by attention. Returns `{ agents, totalCount
 | `statuses`          | `Array<"initializing" \| "idle" \| "running" \| "error" \| "closed">` | No       | Filter by lifecycle status.                                                                      |
 | `labels`            | `Record<string, string>`                                              | No       | Filter by exact label key/value pairs.                                                           |
 | `includeArchived`   | `boolean`                                                             | No       | Include archived agents. Default: `false`.                                                       |
-| `includeBackground` | `boolean`                                                             | No       | Include background agents and agents in background workspaces. Default: `false`.                 |
+| `includeBackground` | `boolean`                                                             | No       | Include background agents and agents in background workspaces. Default: `true`.                  |
 | `limit`             | `integer`                                                             | No       | Maximum agents to return (`1..100`). Default: `20`.                                              |
 | `serverId`          | `string`                                                              | No       | Destination host ID from `list_hosts`. Omit for this host.                                       |
 

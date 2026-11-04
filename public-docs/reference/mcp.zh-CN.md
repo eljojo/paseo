@@ -282,7 +282,7 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 :::entry[`list_agents` — 列出主机上的 Agent {#list_agents}]
 **作用域**：`both` · **分组**：`orchestration` · **权限**：`workspace.read`
 
-按关注优先级以精简行列出 Agent，返回 `{ agents, totalCount, hasMore }`。
+按关注优先级以精简行列出 Agent，返回 `{ agents, totalCount, hasMore, leftOut }`。无参数时列出主机上所有未归档的 Agent，包含后台 Agent。`leftOut` 按原因统计未列出的数量（`background`、`archived`、`notMatching`、`overLimit`），每个 Agent 只计入第一个排除它的过滤条件。
 
 | 参数                | 类型                                                                  | 必填 | 说明                                                                 |
 | ------------------- | --------------------------------------------------------------------- | ---- | -------------------------------------------------------------------- |
@@ -292,7 +292,7 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 | `statuses`          | `Array<"initializing" \| "idle" \| "running" \| "error" \| "closed">` | 否   | 按生命周期状态筛选。                                                 |
 | `labels`            | `Record<string, string>`                                              | 否   | 按精确标签键值对筛选。                                               |
 | `includeArchived`   | `boolean`                                                             | 否   | 是否包含已归档 Agent。默认 `false`。                                 |
-| `includeBackground` | `boolean`                                                             | 否   | 是否包含后台 Agent 及后台工作区中的 Agent。默认 `false`。            |
+| `includeBackground` | `boolean`                                                             | 否   | 是否包含后台 Agent 及后台工作区中的 Agent。默认 `true`。             |
 | `limit`             | `integer`                                                             | 否   | 最大返回数量（`1..100`）。默认 `20`。                                |
 | `serverId`          | `string`                                                              | 否   | 来自 `list_hosts` 的目标主机 ID；省略表示当前主机。                  |
 

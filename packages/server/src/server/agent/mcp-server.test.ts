@@ -1238,6 +1238,7 @@ describe("browser MCP tools", () => {
         agents: [],
         totalCount: 0,
         hasMore: false,
+        leftOut: { background: 0, archived: 0, notMatching: 0, overLimit: 0 },
       });
       expectSingleTextContent(browserResult);
       expect(expectSingleTextContent(listAgentsResult)).toContain('"agents":[]');
@@ -9796,6 +9797,74 @@ describe("agent snapshot MCP serialization", () => {
 
     const byWorkspace = await invokeToolWithParsedInput(tool, { workspaceId: "wks_other" });
     expect(agentsOf(byWorkspace).map((agent) => agent.agentId)).toEqual(["other-cwd"]);
+    expect(allActive.structuredContent.leftOut).toMatchObject({ background: 0 });
+  });
+
+  it("list_agents lists background agents by default and counts what it left out, by reason", async () => {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    const now = Date.now();
+    const recent = new Date(now - 60 * 60 * 1000).toISOString();
+    const old = new Date(now - 72 * 60 * 60 * 1000).toISOString();
+    const backgroundWorkspace = createPersistedWorkspaceRecord({
+      workspaceId: "ws-background",
+      projectId: "project-1",
+      cwd: resolvePath("/tmp/background"),
+      kind: "directory",
+      displayName: "line",
+      createdAt: "2026-07-17T00:00:00.000Z",
+      updatedAt: "2026-07-17T00:00:00.000Z",
+      background: true,
+    });
+    spies.agentManager.listAgents.mockReturnValue([
+      createManagedAgent({
+        id: "line",
+        cwd: backgroundWorkspace.cwd,
+        workspaceId: "ws-background",
+      }),
+      createManagedAgent({ id: "here-idle", cwd: TARGET_CWD, lifecycle: "idle" }),
+      createManagedAgent({ id: "here-running", cwd: TARGET_CWD, lifecycle: "running" }),
+      createManagedAgent({ id: "elsewhere", cwd: resolvePath("/tmp/elsewhere") }),
+    ]);
+    spies.agentStorage.listActive.mockResolvedValue([
+      createStoredRecord({ id: "archived-recent", cwd: TARGET_CWD, archivedAt: recent }),
+      createStoredRecord({ id: "archived-old", cwd: TARGET_CWD, archivedAt: old }),
+    ]);
+
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      logger,
+      providerSnapshotManager: createClaudeOnlyManager(),
+      workspaceRegistry: {
+        get: async () => backgroundWorkspace,
+        list: async () => [backgroundWorkspace],
+        upsert: async () => undefined,
+      },
+    });
+    const tool = registeredTool(server, "list_agents");
+
+    // No arguments: the background line is listed; only the archive is left out.
+    const everything = await invokeToolWithParsedInput(tool, {});
+    expect(agentsOf(everything).map((agent) => agent.agentId)).toEqual(
+      expect.arrayContaining(["line", "here-idle", "here-running", "elsewhere"]),
+    );
+    expect(everything.structuredContent.leftOut).toMatchObject({ background: 0, archived: 2 });
+
+    // Each agent is counted once, under the first filter that dropped it.
+    const filtered = await invokeToolWithParsedInput(tool, {
+      includeBackground: false,
+      includeArchived: true,
+      cwd: TARGET_CWD,
+      statuses: ["running", "closed"],
+      limit: 1,
+    });
+    expect(agentsOf(filtered).map((agent) => agent.agentId)).toEqual(["here-running"]);
+    expect(filtered.structuredContent.leftOut).toEqual({
+      background: 1,
+      archived: 0,
+      notMatching: 2,
+      overLimit: 2,
+    });
   });
 
   it("allows explicit cwd, status, labels, archive, query, and limit filters without sinceHours", async () => {
