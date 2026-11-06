@@ -122,7 +122,7 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
     });
     expect(catalog.getTool("create_heartbeat")).toMatchObject({
       group: "schedules",
-      scope: "agent",
+      scope: "both",
       permission: "automation.manage",
     });
     expect(catalog.getTool("subscribe_change_request")).toMatchObject({
@@ -238,8 +238,8 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
 
     expect(fullTopLevel.getTool("list_agents")).toBeDefined();
     expect(fullTopLevel.getTool("create_schedule")).toBeDefined();
-    expect(fullTopLevel.getTool("create_heartbeat")).toBeUndefined();
-    expect(fullTopLevel.getTool("delete_heartbeat")).toBeUndefined();
+    expect(fullTopLevel.getTool("create_heartbeat")).toBeDefined();
+    expect(fullTopLevel.getTool("delete_heartbeat")).toBeDefined();
     expect(fullTopLevel.getTool("subscribe_change_request")).toBeUndefined();
     expect(fullTopLevel.getTool("unsubscribe_change_request")).toBeUndefined();
     expect(fullTopLevel.getTool("browser_list_tabs")).toBeUndefined();
@@ -266,6 +266,8 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
     expect(readOnlyTopLevel.getTool("create_agent")).toBeUndefined();
     expect(readOnlyTopLevel.getTool("create_workspace")).toBeUndefined();
     expect(readOnlyTopLevel.getTool("create_schedule")).toBeUndefined();
+    expect(readOnlyTopLevel.getTool("create_heartbeat")).toBeUndefined();
+    expect(readOnlyTopLevel.getTool("delete_heartbeat")).toBeUndefined();
     for (const tool of readOnlyTopLevel.tools.values()) {
       expect(["daemon.read", "workspace.read"]).toContain(tool.permission);
     }

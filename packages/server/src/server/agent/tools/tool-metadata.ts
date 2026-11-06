@@ -88,10 +88,10 @@ export const BUILTIN_TOOL_METADATA = {
   capture_terminal: { group: "orchestration", scope: "both", permission: "workspace.read" },
   send_terminal_keys: { group: "orchestration", scope: "both", permission: "workspace.write" },
 
-  // Schedules & agent-scoped heartbeats
+  // Schedules & heartbeats
   create_schedule: { group: "schedules", scope: "both", permission: "automation.manage" },
-  create_heartbeat: { group: "schedules", scope: "agent", permission: "automation.manage" },
-  delete_heartbeat: { group: "schedules", scope: "agent", permission: "automation.manage" },
+  create_heartbeat: { group: "schedules", scope: "both", permission: "automation.manage" },
+  delete_heartbeat: { group: "schedules", scope: "both", permission: "automation.manage" },
   list_heartbeats: { group: "schedules", scope: "both", permission: "automation.manage" },
   inspect_heartbeat: { group: "schedules", scope: "both", permission: "automation.manage" },
   heartbeat_logs: { group: "schedules", scope: "both", permission: "automation.manage" },

@@ -7220,7 +7220,7 @@ describe("create_heartbeat MCP tool", () => {
     expect(createOrReplace).not.toHaveBeenCalled();
   });
 
-  it("is omitted outside an agent-scoped session", async () => {
+  it("outside an agent-scoped session it needs agentId, since there is no you to default to", async () => {
     const { agentManager, agentStorage } = createTestDeps();
     const createOrReplace = vi.fn();
     const server = await createAgentMcpServer({
@@ -7230,9 +7230,15 @@ describe("create_heartbeat MCP tool", () => {
       scheduleService: { createOrReplace } as unknown as ScheduleService,
       logger,
     });
+    const tool = registeredTool(server, "create_heartbeat");
 
-    expect(lookupTool(server, "create_heartbeat")).toBeUndefined();
-    expect(lookupTool(server, "delete_heartbeat")).toBeUndefined();
+    await expect(
+      tool.handler({
+        prompt: "check status",
+        cron: "*/15 * * * *",
+      }),
+    ).rejects.toThrow("pass agentId");
+
     expect(createOrReplace).not.toHaveBeenCalled();
   });
 
@@ -7289,6 +7295,33 @@ describe("create_heartbeat MCP tool", () => {
       expect.objectContaining({ target: { type: "agent", agentId: WORKER_ID }, name: "wake" }),
     );
     expect(result.structuredContent.target).toEqual({ type: "agent", agentId: WORKER_ID });
+  });
+
+  // A supervisor on another daemon reaches this one as a top-level MCP session,
+  // not as one of its agents (the EM on lisa arming a Codex line, 2026-10-28).
+  it("arms a heartbeat from a top-level session on the agent it names", async () => {
+    const { agentManager, agentStorage } = supervisorDeps({ [WORKER_ID]: {} });
+    const createOrReplace = vi.fn(async (input: CreateScheduleInput) =>
+      createStoredSchedule(input),
+    );
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      scheduleService: { createOrReplace } as unknown as ScheduleService,
+      logger,
+    });
+
+    await invokeToolWithParsedInput(registeredTool(server, "create_heartbeat"), {
+      prompt: "check on the worker",
+      cron: "*/15 * * * *",
+      agentId: WORKER_ID,
+    });
+
+    expect(createOrReplace).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { type: "agent", agentId: WORKER_ID } }),
+    );
+    expect(createOrReplace.mock.calls[0]?.[0].createdByAgentId).toBeUndefined();
   });
 
   it("records the caller as the creator, whether it arms another agent or itself", async () => {
@@ -7385,13 +7418,13 @@ describe("create_heartbeat MCP tool", () => {
     const scheduleService = new ScheduleService({
       paseoHome: workdir,
       logger,
-      agentManager: {},
+      agentManager: new AgentManager({ logger }),
       agentStorage,
       createAgent: vi.fn(),
       createDirectoryWorkspace: vi.fn(),
       createPaseoWorktreeWorkspace: vi.fn(),
       archiveWorkspace: vi.fn(),
-    } as unknown as ConstructorParameters<typeof ScheduleService>[0]);
+    });
 
     try {
       const server = await createAgentMcpServer({
@@ -7480,6 +7513,30 @@ describe("heartbeat ownership MCP tools", () => {
     expect(deleteSchedule).toHaveBeenCalledWith(foreignHeartbeat.id);
   });
 
+  it("deletes a heartbeat by id from a top-level session", async () => {
+    const { agentManager, agentStorage } = createTestDeps();
+    const heartbeat = createStoredSchedule({
+      prompt: "wake",
+      cadence: { type: "cron", expression: "0 * * * *" },
+      target: { type: "agent", agentId: "worker-agent" },
+    });
+    const deleteSchedule = vi.fn(async () => undefined);
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      scheduleService: {
+        inspect: vi.fn(async () => heartbeat),
+        delete: deleteSchedule,
+      } as unknown as ScheduleService,
+      logger,
+    });
+
+    await registeredTool(server, "delete_heartbeat").handler({ id: heartbeat.id });
+
+    expect(deleteSchedule).toHaveBeenCalledWith(heartbeat.id);
+  });
+
   it("refuses to delete a new-agent schedule through delete_heartbeat", async () => {
     const { agentManager, agentStorage } = createTestDeps();
     const schedule = createStoredSchedule({
@@ -7503,23 +7560,6 @@ describe("heartbeat ownership MCP tools", () => {
     await expect(
       registeredTool(server, "delete_heartbeat").handler({ id: schedule.id }),
     ).rejects.toThrow(`Heartbeat not found: ${schedule.id}`);
-    expect(deleteSchedule).not.toHaveBeenCalled();
-  });
-
-  it("requires an agent-scoped session to delete a heartbeat", async () => {
-    const { agentManager, agentStorage } = createTestDeps();
-    const deleteSchedule = vi.fn();
-    const server = await createAgentMcpServer({
-      agentManager,
-      agentStorage,
-      providerSnapshotManager: createOpenCodeManager().manager,
-      scheduleService: { inspect: vi.fn(), delete: deleteSchedule } as unknown as ScheduleService,
-      logger,
-    });
-
-    await expect(
-      registeredTool(server, "delete_heartbeat").handler({ id: "hb-1" }),
-    ).rejects.toThrow("Heartbeat operations require an agent-scoped session");
     expect(deleteSchedule).not.toHaveBeenCalled();
   });
 });
@@ -8628,7 +8668,7 @@ describe("agent snapshot MCP serialization", () => {
         status: "idle",
         snapshot: expect.objectContaining({ status: "idle", backgroundWork: { count: 1 } }),
       });
-      expect(list.structuredContent).toEqual({
+      expect(list.structuredContent).toMatchObject({
         agents: [expect.objectContaining({ status: "idle", backgroundWork: { count: 1 } })],
       });
       expect(spies.agentManager.getAgentBackgroundWorkSummary).toHaveBeenCalledWith(

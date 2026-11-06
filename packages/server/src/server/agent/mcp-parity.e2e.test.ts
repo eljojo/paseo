@@ -1114,18 +1114,16 @@ describe("Suite C: Schedule Tools", () => {
     }
   });
 
-  test("create_heartbeat is omitted without callerAgentId", async () => {
-    const listed = await topLevelClient.listTools();
-    expect(listed.tools.some((tool) => tool.name === "create_heartbeat")).toBe(false);
-    await expect(
-      topLevelClient.callTool({
-        name: "create_heartbeat",
-        args: {
-          prompt: "say hello",
-          cron: "*/5 * * * *",
-        },
-      }),
-    ).rejects.toThrow(/create_heartbeat/i);
+  test("create_heartbeat without callerAgentId or agentId throws", async () => {
+    await expectToolError(
+      topLevelClient,
+      "create_heartbeat",
+      {
+        prompt: "say hello",
+        cron: "*/5 * * * *",
+      },
+      /pass agentId/i,
+    );
   });
 });
 
