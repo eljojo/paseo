@@ -16,7 +16,7 @@ export interface LifecycleAgentManager {
   cancelAgentRun(agentId: string): Promise<AgentRunCancellationResult>;
   archiveAgentForClient(
     agentId: string,
-    options?: { actorAgentId?: string; caller?: DaemonCaller },
+    options?: { actorAgentId?: string; caller?: DaemonCaller; preserveDescendantId?: string },
   ): Promise<{ archivedAt: string }>;
   closeAgent(agentId: string, options?: { caller?: DaemonCaller }): Promise<void>;
   setLabels(agentId: string, labels: Record<string, string>): Promise<void>;
@@ -102,10 +102,14 @@ export interface ArchiveAgentResult {
 export async function archiveAgentCommand(
   dependencies: AgentLifecycleCommandDependencies,
   agentId: string,
-  options?: { actorAgentId?: string; caller?: DaemonCaller },
+  options?: { actorAgentId?: string; caller?: DaemonCaller; preserveDescendantId?: string },
 ): Promise<ArchiveAgentResult> {
   const archiveOptions =
-    options?.actorAgentId !== undefined || options?.caller !== undefined ? options : undefined;
+    options?.actorAgentId !== undefined ||
+    options?.caller !== undefined ||
+    options?.preserveDescendantId !== undefined
+      ? options
+      : undefined;
   const { archivedAt } = archiveOptions
     ? await dependencies.agentManager.archiveAgentForClient(agentId, archiveOptions)
     : await dependencies.agentManager.archiveAgentForClient(agentId);

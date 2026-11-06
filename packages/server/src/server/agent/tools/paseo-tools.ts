@@ -3223,6 +3223,9 @@ function createToolCatalog(
         agentId,
         {
           ...(callerAgentId ? { actorAgentId: callerAgentId } : {}),
+          ...(callerAgentId && callerAgentId !== agentId
+            ? { preserveDescendantId: callerAgentId }
+            : {}),
           caller: resolveToolCaller(),
         },
       );
