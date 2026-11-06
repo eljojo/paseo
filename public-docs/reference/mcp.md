@@ -611,9 +611,9 @@ Runs a new-agent schedule once immediately without altering its cron cadence.
 :::
 
 :::entry[`create_heartbeat` — Create a heartbeat {#create_heartbeat}]
-**Scope**: `agent` · **Group**: `schedules` · **Permission**: `automation.manage`
+**Scope**: `both` · **Group**: `schedules` · **Permission**: `automation.manage`
 
-Creates a recurring cron prompt delivered into the calling agent's own conversation, or into another active agent with `agentId`. Reusing the name of an existing heartbeat on the same target replaces it in place and returns the same id; the same name on a different target is a separate heartbeat. `createdByAgentId` is the agent whose call last created or replaced it.
+Creates a recurring cron prompt delivered into the calling agent's own conversation, or into another active agent with `agentId`. A top-level caller, such as a supervisor on another daemon, has no conversation to default to: it must pass `agentId`, and the heartbeat records no creating agent. Reusing the name of an existing heartbeat on the same target replaces it in place and returns the same id; the same name on a different target is a separate heartbeat. `createdByAgentId` is the agent whose call last created or replaced it.
 
 | Parameter   | Type      | Required | Description                                                      |
 | ----------- | --------- | -------- | ---------------------------------------------------------------- |
@@ -624,12 +624,12 @@ Creates a recurring cron prompt delivered into the calling agent's own conversat
 | `maxRuns`   | `integer` | No       | Maximum number of ticks (positive integer).                      |
 | `expiresIn` | `string`  | No       | Relative expiry duration (integer seconds or `s`/`m`/`h` units). |
 | `runTimeout` | `string` | No       | Longest a single run may take (for example `30m`). Omit for no limit. |
-| `agentId`   | `string`  | No       | Agent the heartbeat fires into. Defaults to the caller. Must be an existing, non-archived agent. |
+| `agentId`   | `string`  | Top-level | Agent the heartbeat fires into. Defaults to the caller in agent scope. Must be an existing, non-archived agent. |
 
 :::
 
 :::entry[`delete_heartbeat` — Delete a heartbeat {#delete_heartbeat}]
-**Scope**: `agent` · **Group**: `schedules` · **Permission**: `automation.manage`
+**Scope**: `both` · **Group**: `schedules` · **Permission**: `automation.manage`
 
 Deletes any heartbeat by id, whichever agent it fires into, and withdraws any delivery still waiting to start. MCP has no heartbeat update tool: create again with the same name, or delete and create a replacement.
 
