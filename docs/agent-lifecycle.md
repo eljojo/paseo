@@ -327,7 +327,8 @@ Archiving runs through `AgentManager.archiveAgent` (`packages/server/src/server/
 4. Close the runtime (kills the process if still running)
 5. **Resolve children** — detach cross-workspace and open-tab children; cascade-archive the rest recursively
 
-Cascade is what keeps subagent fleets from outliving their orchestrator.
+When the archive cascade reaches the agent that called MCP `archive_agent`, it detaches that agent
+and leaves it running. A successor can use this to archive the session that started it.
 
 Workspace archive is a separate lifecycle. Archiving or removing a worktree can close a surviving
 agent record without setting the agent's `archivedAt`, while its `workspaceId` still points at the

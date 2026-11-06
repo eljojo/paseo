@@ -2542,6 +2542,7 @@ function createToolCatalog(
           logger: childLogger,
         },
         agentId,
+        callerAgentId === agentId ? undefined : callerAgentId,
       );
       return {
         content: [],
