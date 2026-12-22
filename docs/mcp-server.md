@@ -9,18 +9,18 @@ Code lives in `packages/server/src/server/mcp-server/` (server), `packages/app/s
 The MCP Server mounts its routes directly on the daemon's HTTP server: `POST /mcp` (for example `http://127.0.0.1:6767/mcp`), plus OAuth discovery and `/oauth/*` while sign-in is on. On the main daemon server, `/mcp/agents` aliases the same handler (`COMPAT(legacyExternalMcpPath)`) for older client configurations while internal agents use `/_internal/mcp/agents`. The daemon's own `daemon.listen` address decides which local and LAN interfaces accept these routes.
 
 ```text
-daemon port (while enabled)        http://127.0.0.1:6767/mcp       daemon.listen (/mcp/agents aliases /mcp)
+daemon port (while enabled)        http://127.0.0.1:6767/mcp       daemon.listen (/mcp/agents aliases /mcp while enabled)
 + tunnel (optional)                https://abc.tunnel.example/mcp  any TunnelProvider (/mcp only)
 + custom URL (optional)            https://mcp.example.com/mcp     reverse proxy, own domain
 ```
 
-All active addresses work at the same time. When MCP Server is disabled, `/mcp` and `/mcp/agents` return `404`. When enabled, non-`POST` requests return `405` with `Allow: POST`.
+All active addresses work at the same time. When MCP Server is disabled, `/mcp` returns `404` and `/mcp/agents` serves the agent tools like `/_internal/mcp/agents`: this fork's other daemons and services call it with the daemon password, as they did before the MCP Server existed (`COMPAT(legacyAgentMcpPath)` in `bootstrap.ts`). When enabled, `/mcp/agents` is an alias of `/mcp`, and non-`POST` requests return `405` with `Allow: POST`.
 
 On the main daemon server, the routes mount after `isHostnameAllowed` (DNS-rebinding protection) and before the global CORS middleware, `mountWebUi`, and `createRequireBearerMiddleware`. This gives three guarantees:
 
 - Requests to `/mcp` or `/mcp/agents` carrying an `Origin` header receive `403` before global CORS runs, even with auth off, so browser pages cannot call them. The sign-in pages under `/oauth/authorize` are for browsers and accept them.
 - Each route enforces MCP Server authentication independently of the daemon password and [local IPC](../SECURITY.md).
-- When disabled, `GET /mcp` and `GET /mcp/agents` return `404` instead of falling through to the web UI SPA. OAuth routes return `404` unless sign-in is on.
+- When disabled, `GET /mcp` returns `404` instead of falling through to the web UI SPA. OAuth routes return `404` unless sign-in is on.
 
 When both MCP Server and a tunnel provider are enabled, the daemon starts an internal loopback-only HTTP server on `127.0.0.1:0` (OS-assigned ephemeral port, hidden from config, protocol, and UI). It mounts the same routes as the daemon port, minus the `/mcp/agents` alias. `TunnelManager` exposes that ephemeral port (`id: "mcp-server"`, `slug: "paseo-mcp"`), so the public tunnel gets JSON `404` on every other path, never exposing the web UI, `/ws`, `/api/*`, or `/_internal/*`. When no tunnel is active, no second HTTP listener runs.
 

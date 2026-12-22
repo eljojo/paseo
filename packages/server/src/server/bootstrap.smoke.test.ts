@@ -1315,6 +1315,33 @@ export default function contribute(plugin: unknown) {
     }
   });
 
+  // Other daemons, the hypervisor wake service and Remote Control call /mcp/agents with the
+  // daemon password, as they did before /_internal/mcp/agents existed.
+  test("serves agent tools on /mcp/agents to a daemon-password bearer while the MCP Server is off", async () => {
+    const daemonHandle = await createTestPaseoDaemon({
+      auth: { password: await hash("test-owner-password", 4) },
+    });
+
+    try {
+      const legacy = await callDaemonMcp(daemonHandle.port, "/mcp/agents", "test-owner-password", {
+        method: "tools/call",
+        params: { name: "list_agents", arguments: {} },
+      });
+      expect(legacy.status).toBe(200);
+      expect(legacy.message).toMatchObject({
+        result: { structuredContent: { agents: [] } },
+      });
+
+      const unauthenticated = await callDaemonMcp(daemonHandle.port, "/mcp/agents", "wrong", {
+        method: "tools/list",
+        params: {},
+      });
+      expect(unauthenticated.status).toBe(401);
+    } finally {
+      await daemonHandle.close();
+    }
+  });
+
   test("leaves terminal and repository automation tools out of agent catalogs when the switches are off", async () => {
     const off = await createTestPaseoDaemon({
       auth: { password: await hash("test-owner-password", 4) },

@@ -288,7 +288,15 @@ async function resolveAccessHttpIdentity(
   return { accountId: admission.accountId, authMethod: "header_bearer" };
 }
 
-const SELF_AUTHENTICATING_ROUTES = new Set(["/api/files/download", "/_internal/mcp/agents"]);
+// COMPAT(legacyAgentMcpPath): added in v0.22.3, remove after 2027-06-14. /mcp/agents serves agent
+// tools while the MCP Server is off.
+export const LEGACY_AGENT_MCP_ROUTE = "/mcp/agents";
+
+const SELF_AUTHENTICATING_ROUTES = new Set([
+  "/api/files/download",
+  "/_internal/mcp/agents",
+  LEGACY_AGENT_MCP_ROUTE,
+]);
 
 function isBearerFreeRoute(path: string): boolean {
   return path === "/api/health" || SELF_AUTHENTICATING_ROUTES.has(path);

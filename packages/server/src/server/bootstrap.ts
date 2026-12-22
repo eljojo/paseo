@@ -245,6 +245,7 @@ import { withTimeout } from "../utils/promise-timeout.js";
 import { isHostnameAllowed, type HostnamesConfig } from "./hostnames.js";
 import {
   createRequireBearerMiddleware,
+  LEGACY_AGENT_MCP_ROUTE,
   resolveAgentMcpCaller,
   type DaemonAuthConfig,
 } from "./auth.js";
@@ -941,12 +942,18 @@ async function assemblePaseoDaemon({
   // its own auth independent of daemon credentials. Other paths fall through.
   let mcpServerRoutes: express.RequestHandler | null = null;
   app.use((req, res, next) => {
-    if (!mcpServerRoutes) {
+    if (!mcpServerRoutes || isLegacyAgentMcpRequest(req.path)) {
       next();
       return;
     }
     mcpServerRoutes(req, res, next);
   });
+  // COMPAT(legacyAgentMcpPath): added in v0.22.3, remove after 2027-06-14, once every caller that
+  // sends the daemon password uses /_internal/mcp/agents. Before the MCP Server existed, /mcp/agents was the agent
+  // endpoint, and other daemons still call it with the daemon password. Until the MCP Server is
+  // turned on, the path keeps serving agent tools; once it is on, upstream's alias to /mcp wins.
+  const isLegacyAgentMcpRequest = (requestPath: string): boolean =>
+    requestPath === LEGACY_AGENT_MCP_ROUTE && daemonConfigStore.readMcpServer().enabled !== true;
 
   // CORS - allow same-origin + configured origins
   const fixedAllowedOrigins = [
@@ -2303,6 +2310,10 @@ async function assemblePaseoDaemon({
     app.post(agentMcpRoute, handleAgentMcpRequest);
     app.get(agentMcpRoute, handleAgentMcpRequest);
     app.delete(agentMcpRoute, handleAgentMcpRequest);
+    // Reached only while the MCP Server is off; see isLegacyAgentMcpRequest.
+    app.post(LEGACY_AGENT_MCP_ROUTE, handleAgentMcpRequest);
+    app.get(LEGACY_AGENT_MCP_ROUTE, handleAgentMcpRequest);
+    app.delete(LEGACY_AGENT_MCP_ROUTE, handleAgentMcpRequest);
     logger.info({ route: agentMcpRoute, enabled: mcpEnabled }, "Agent MCP route mounted");
 
     loopbackAgentEndpoint = createLoopbackAgentEndpoint({

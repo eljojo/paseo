@@ -129,7 +129,7 @@ The daemon reads this setting at startup; run `paseo daemon restart` after chang
 
 The external MCP server exposes Paseo's top-level tools over stateless JSON-RPC HTTP so clients outside Paseo (such as Claude, ChatGPT, Claude Code, Codex, Cursor, or custom scripts) can read state and orchestrate agents. It is off by default (`daemon.mcpServer.enabled: false`).
 
-When enabled, the server mounts `POST /mcp` on the daemon's HTTP address (`http://127.0.0.1:6767/mcp` by default, with `/mcp/agents` aliased to `/mcp` on the daemon port for older client configurations). Non-`POST` requests return `405`. Requests to `/mcp` carrying a browser `Origin` header are rejected with `403` even when authentication is off, so web pages cannot call the endpoint.
+When enabled, the server mounts `POST /mcp` on the daemon's HTTP address (`http://127.0.0.1:6767/mcp` by default, with `/mcp/agents` aliased to `/mcp` on the daemon port for older client configurations). While the MCP Server is off, `/mcp/agents` instead serves agent tools to callers that send the daemon password, as it did before the MCP Server existed. Non-`POST` requests return `405`. Requests to `/mcp` carrying a browser `Origin` header are rejected with `403` even when authentication is off, so web pages cannot call the endpoint.
 
 The external server exposes up to 40 top-level tools filtered strictly by caller permissions. It does not depend on `daemon.tools.enabled` and never exposes agent-only tools such as `browser_*`, heartbeats, durable agent subscriptions, `speak`, or plugin tools.
 

@@ -127,7 +127,7 @@ Paseo 通过两个入口提供自动化能力：面向 Paseo 内部 Agent 的内
 
 外部 MCP 服务器通过无状态 JSON-RPC HTTP 公开 Paseo 的顶层工具，让 Paseo 之外的客户端（例如 Claude、ChatGPT、Claude Code、Codex、Cursor 或自定义脚本）能够读取状态并编排 Agent。它默认关闭（`daemon.mcpServer.enabled: false`）。
 
-启用后，服务器在 daemon 的 HTTP 地址上挂载 `POST /mcp`（默认为 `http://127.0.0.1:6767/mcp`；在 daemon 端口上，`/mcp/agents` 作为 `/mcp` 的别名兼容旧客户端配置）。非 `POST` 请求返回 `405`。即使关闭了身份验证，携带浏览器 `Origin` 请求头的 `/mcp` 请求也会返回 `403`，防止网页调用该端点。
+启用后，服务器在 daemon 的 HTTP 地址上挂载 `POST /mcp`（默认为 `http://127.0.0.1:6767/mcp`；在 daemon 端口上，`/mcp/agents` 作为 `/mcp` 的别名兼容旧客户端配置）。MCP 服务器关闭时，`/mcp/agents` 改为向携带守护进程密码的调用方提供 Agent 工具，与 MCP 服务器出现之前一致。非 `POST` 请求返回 `405`。即使关闭了身份验证，携带浏览器 `Origin` 请求头的 `/mcp` 请求也会返回 `403`，防止网页调用该端点。
 
 外部服务器最多公开 40 个顶层工具，并严格按调用方权限过滤。它不受 `daemon.tools.enabled` 影响，且永远不会公开仅限 Agent 使用的工具（例如 `browser_*`、heartbeat、持久 Agent 订阅、`speak` 和插件工具）。
 
