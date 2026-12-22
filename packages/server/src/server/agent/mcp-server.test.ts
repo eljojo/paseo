@@ -1,5 +1,6 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { AgentRunState, ForegroundPromptStart } from "./agent-run-state.js";
+import type { PluginLifecycle } from "../plugins/lifecycle/index.js";
 import {
   createAgentSubscriptions,
   createMemoryAgentSubscriptionStore,
@@ -7673,6 +7674,110 @@ describe("agent cwd policy (daemon.tools.agentCwd)", () => {
         target: expect.objectContaining({ config: expect.objectContaining({ cwd: repo }) }),
       }),
     );
+  });
+});
+
+describe("create_workspace workspace.create.before hook", () => {
+  const logger = createTestLogger();
+  let root: string;
+
+  beforeEach(async () => {
+    root = realpathSync(await mkdtemp(join(tmpdir(), "mcp-workspace-hook-")));
+    await mkdir(join(root, "repo"), { recursive: true });
+    await mkdir(join(root, "clones", "line-1"), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function createHookServer(
+    before: (name: string, request: Record<string, unknown>) => Promise<unknown>,
+  ) {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    spies.agentManager.getAgent.mockReturnValue(
+      createManagedAgent({ id: "lead", cwd: join(root, "repo"), workspaceId: "wks_lead" }),
+    );
+    const createDirectoryWorkspace = vi.fn(async (cwd: string) =>
+      createPersistedWorkspaceRecord({
+        workspaceId: "wks_clone",
+        projectId: null,
+        cwd,
+        kind: "directory",
+        displayName: "line-1",
+        createdAt: "2026-12-22T00:00:00.000Z",
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+    );
+    const createPaseoWorktree = vi.fn();
+    const hook = vi.fn(before);
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      createDirectoryWorkspace,
+      createPaseoWorktree,
+      lifecycle: { before: hook } as unknown as Pick<PluginLifecycle, "before">,
+      callerAgentId: "lead",
+      logger,
+    });
+    return { server, hook, createDirectoryWorkspace, createPaseoWorktree };
+  }
+
+  it("creates the workspace from a directory the hook returns for a worktree request", async () => {
+    const clone = join(root, "clones", "line-1");
+    const { server, hook, createDirectoryWorkspace, createPaseoWorktree } = await createHookServer(
+      async (_name, request) => ({
+        ...request,
+        source: { kind: "directory", path: clone },
+      }),
+    );
+
+    const created = await invokeToolWithParsedInput(registeredTool(server, "create_workspace"), {
+      isolation: "worktree",
+      path: join(root, "repo"),
+      branchName: "line-1",
+      title: "Line 1",
+    });
+
+    expect(hook).toHaveBeenCalledExactlyOnceWith(
+      "workspace.create.before",
+      {
+        source: expect.objectContaining({
+          kind: "worktree",
+          cwd: join(root, "repo"),
+          action: "branch-off",
+          branchName: "line-1",
+        }),
+        title: "Line 1",
+        callerAgentId: "lead",
+      },
+      expect.objectContaining({ origin: expect.objectContaining({ agentId: "lead" }) }),
+    );
+    expect(createPaseoWorktree).not.toHaveBeenCalled();
+    expect(createDirectoryWorkspace).toHaveBeenCalledExactlyOnceWith(
+      clone,
+      "Line 1",
+      undefined,
+      expect.anything(),
+    );
+    expect(created.structuredContent).toMatchObject({ workspaceId: "wks_clone", cwd: clone });
+  });
+
+  it("creates nothing when the hook refuses the request", async () => {
+    const { server, createDirectoryWorkspace, createPaseoWorktree } = await createHookServer(
+      async () => {
+        throw new Error("line clones need a registered repository");
+      },
+    );
+
+    await expect(
+      invokeToolWithParsedInput(registeredTool(server, "create_workspace"), {
+        isolation: "worktree",
+        path: join(root, "repo"),
+      }),
+    ).rejects.toThrow("line clones need a registered repository");
+    expect(createPaseoWorktree).not.toHaveBeenCalled();
+    expect(createDirectoryWorkspace).not.toHaveBeenCalled();
   });
 });
 

@@ -1587,6 +1587,8 @@ Each hook section below lists what its wrap covers.
 
 Receives `{ request }` with `source`, optional `title`, optional `metadata`, and `firstAgentContext`. You may replace the entire explicit create request; a throw, invalid result, or timeout fails creation. Existing workspaces and directory lookup/import are unaffected.
 
+The hook runs for workspaces created in the app and through the MCP `create_workspace` tool. An MCP request arrives with `source.kind` `directory` (`isolation: "local"`), `managed_directory` (`"managed"`), or `worktree` (`"worktree"`, its mode as `action`, `refName`, `branchName`, or `checkoutSource`), `callerAgentId` when an agent asked, and no `firstAgentContext`. Paseo creates the workspace from the `source` you return, so returning `{ kind: "directory", path }` for a worktree request creates a directory workspace at `path`, for example a clone you prepared, and no worktree.
+
 #### Choose workspace isolation
 
 ```ts

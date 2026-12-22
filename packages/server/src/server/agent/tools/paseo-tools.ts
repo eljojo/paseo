@@ -160,6 +160,7 @@ import {
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { isPaseoToolEnabled } from "../paseo-tool-policy.js";
 import { assertAgentCwdAllowed, type AgentCwdPolicy } from "./agent-cwd-policy.js";
+import type { PluginWireBeforeRequests } from "../../plugins/lifecycle/index.js";
 import { createAgentCallerPolicy } from "../agent-caller-policy.js";
 
 export interface PaseoToolHostDependencies {
@@ -335,6 +336,8 @@ function validateWorkspaceMetadataPatch(
     );
   }
 }
+
+type WorkspaceCreateHookRequest = PluginWireBeforeRequests["workspace.create.before"];
 
 type WorkspaceWorktreeMode = "branch-off" | "checkout-branch" | "checkout-pr";
 
@@ -1826,88 +1829,29 @@ function createToolCatalog(
         metadata !== undefined
           ? applyRecordPatch<JsonValue>({}, validateWorkspaceMetadataPatch(metadata))
           : undefined;
-      let workspace: PersistedWorkspaceRecord;
-      const worktreeOnlyOptions: Array<[string, unknown]> = [
-        ["mode", mode],
-        ["worktreeSlug", worktreeSlug],
-        ["branchName", branchName],
-        ["baseBranch", baseBranch],
-        ["branch", branch],
-        ["prNumber", prNumber],
-        ["forge", forge],
-      ];
-      if (isolation === "managed") {
-        assertOptionsAbsent([["path", path]], "path cannot be set when isolation is managed");
-        assertOptionsAbsent(
-          [["projectId", projectId]],
-          "projectId cannot be set when isolation is managed",
+      const source = await resolveCreateWorkspaceSource({
+        isolation,
+        path,
+        projectId,
+        worktree: { mode, worktreeSlug, branchName, baseBranch, branch, prNumber, forge },
+      });
+      let request: WorkspaceCreateHookRequest = {
+        source,
+        ...(title ? { title } : {}),
+        ...(initialMetadata !== undefined ? { metadata: initialMetadata } : {}),
+        ...(background !== undefined ? { background } : {}),
+        ...(callerAgentId ? { callerAgentId } : {}),
+      };
+      // The hook the app's workspace.create runs, so a plugin sees MCP creation too and can
+      // replace the request, for example turning a worktree into a directory it prepared.
+      if (options.lifecycle) {
+        request = await options.lifecycle.before(
+          "workspace.create.before",
+          request,
+          resolveToolCaller(),
         );
-        assertOptionsAbsent(worktreeOnlyOptions, "Worktree options require isolation worktree");
-        if (!options.createManagedDirectoryWorkspace) {
-          throw new Error("Workspace provisioning is not configured");
-        }
-        workspace = await options.createManagedDirectoryWorkspace({
-          ...(title ? { title } : {}),
-          ...workspaceBackgroundIntent(background),
-          ...(initialMetadata !== undefined ? { metadata: initialMetadata } : {}),
-          caller: resolveToolCaller(),
-        });
-      } else if (isolation === "local") {
-        const cwd = resolveScopedCwd(path, { required: true });
-        await assertNamedCwdAllowed("create_workspace", path, cwd);
-        if (!(await isExistingDirectory(cwd))) {
-          throw new PaseoToolInputError(`Directory not found: ${cwd}`);
-        }
-        assertOptionsAbsent(worktreeOnlyOptions, "Worktree options require isolation worktree");
-        if (!options.createDirectoryWorkspace) {
-          throw new Error("Workspace provisioning is not configured");
-        }
-        workspace = await options.createDirectoryWorkspace(cwd, title, projectId, {
-          ...workspaceBackgroundIntent(background),
-          ...(initialMetadata !== undefined ? { metadata: initialMetadata } : {}),
-          caller: resolveToolCaller(),
-        });
-      } else {
-        let cwd =
-          path !== undefined || !projectId ? resolveScopedCwd(path, { required: true }) : null;
-        await assertNamedCwdAllowed("create_workspace", path, cwd);
-        if (!cwd) {
-          if (!options.projectRegistry) {
-            throw new Error("Project registry is not configured");
-          }
-          cwd = await resolveWorktreeSourceCwd({ projectId }, options.projectRegistry);
-        }
-        const worktreeTarget = resolveWorkspaceWorktreeTarget({
-          mode,
-          worktreeSlug,
-          branchName,
-          baseBranch,
-          branch,
-          prNumber,
-          forge,
-        });
-        const result = await createPaseoWorktreeCommand(
-          {
-            paseoHome: options.paseoHome,
-            worktreesRoot: options.worktreesRoot,
-            createPaseoWorktreeWorkflow: options.createPaseoWorktree,
-          },
-          {
-            cwd,
-            ...(projectId ? { projectId } : {}),
-            ...(worktreeSlug ? { worktreeSlug } : {}),
-            ...worktreeTarget,
-            ...(title ? { title } : {}),
-            ...(initialMetadata !== undefined ? { metadata: initialMetadata } : {}),
-            ...workspaceBackgroundIntent(background),
-            caller: resolveToolCaller(),
-          },
-        );
-        if (!result.ok) {
-          throw result.cause;
-        }
-        workspace = result.createdWorktree.workspace;
       }
+      const workspace = await createWorkspaceFromRequest(request);
 
       return {
         content: [],
@@ -1915,6 +1859,109 @@ function createToolCatalog(
       };
     },
   );
+
+  async function resolveCreateWorkspaceSource(input: {
+    isolation: "local" | "worktree" | "managed";
+    path: string | undefined;
+    projectId: string | undefined;
+    worktree: WorkspaceWorktreeOptions;
+  }): Promise<WorkspaceCreateHookRequest["source"]> {
+    const worktreeOnlyOptions = Object.entries(input.worktree);
+    if (input.isolation === "managed") {
+      assertOptionsAbsent([["path", input.path]], "path cannot be set when isolation is managed");
+      assertOptionsAbsent(
+        [["projectId", input.projectId]],
+        "projectId cannot be set when isolation is managed",
+      );
+      assertOptionsAbsent(worktreeOnlyOptions, "Worktree options require isolation worktree");
+      return { kind: "managed_directory" };
+    }
+    if (input.isolation === "local") {
+      const cwd = resolveScopedCwd(input.path, { required: true });
+      await assertNamedCwdAllowed("create_workspace", input.path, cwd);
+      if (!(await isExistingDirectory(cwd))) {
+        throw new PaseoToolInputError(`Directory not found: ${cwd}`);
+      }
+      assertOptionsAbsent(worktreeOnlyOptions, "Worktree options require isolation worktree");
+      return { kind: "directory", path: cwd, projectId: input.projectId };
+    }
+    const cwd =
+      input.path !== undefined || !input.projectId
+        ? resolveScopedCwd(input.path, { required: true })
+        : null;
+    await assertNamedCwdAllowed("create_workspace", input.path, cwd);
+    return {
+      kind: "worktree",
+      cwd: cwd ?? undefined,
+      projectId: input.projectId,
+      worktreeSlug: input.worktree.worktreeSlug,
+      ...resolveWorkspaceWorktreeTarget(input.worktree),
+    };
+  }
+
+  async function createWorkspaceFromRequest(
+    request: WorkspaceCreateHookRequest,
+  ): Promise<PersistedWorkspaceRecord> {
+    const { source } = request;
+    const context = {
+      ...workspaceBackgroundIntent(request.background),
+      ...(request.metadata !== undefined ? { metadata: request.metadata } : {}),
+      caller: resolveToolCaller(),
+    };
+    if (source.kind === "managed_directory") {
+      if (!options.createManagedDirectoryWorkspace) {
+        throw new Error("Workspace provisioning is not configured");
+      }
+      return options.createManagedDirectoryWorkspace({
+        ...(request.title ? { title: request.title } : {}),
+        ...context,
+      });
+    }
+    if (source.kind === "directory") {
+      const cwd = expandUserPath(source.path);
+      if (!(await isExistingDirectory(cwd))) {
+        throw new PaseoToolInputError(`Directory not found: ${cwd}`);
+      }
+      if (!options.createDirectoryWorkspace) {
+        throw new Error("Workspace provisioning is not configured");
+      }
+      return options.createDirectoryWorkspace(cwd, request.title, source.projectId, context);
+    }
+    let cwd = source.cwd ? expandUserPath(source.cwd) : null;
+    if (!cwd) {
+      if (!options.projectRegistry) {
+        throw new Error("Project registry is not configured");
+      }
+      cwd = await resolveWorktreeSourceCwd(
+        { projectId: source.projectId },
+        options.projectRegistry,
+      );
+    }
+    const result = await createPaseoWorktreeCommand(
+      {
+        paseoHome: options.paseoHome,
+        worktreesRoot: options.worktreesRoot,
+        createPaseoWorktreeWorkflow: options.createPaseoWorktree,
+      },
+      {
+        cwd,
+        projectId: source.projectId,
+        worktreeSlug: source.worktreeSlug,
+        action: source.action,
+        refName: source.refName,
+        baseBranch: source.baseBranch,
+        branchName: source.branchName,
+        checkoutSource: source.checkoutSource,
+        githubPrNumber: source.githubPrNumber,
+        title: request.title,
+        ...context,
+      },
+    );
+    if (!result.ok) {
+      throw result.cause;
+    }
+    return result.createdWorktree.workspace;
+  }
 
   let cachedAgentDirectory: AgentDirectory | undefined;
 

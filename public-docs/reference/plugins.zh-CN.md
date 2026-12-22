@@ -1209,6 +1209,8 @@ const sandbox: PluginLaunchWrap = ["/usr/local/bin/sandbox-run", "--profile", "a
 
 收到 `{ request }`，其中包含 `source`、可选的 `title`、可选的 `metadata` 和 `firstAgentContext`。可替换整个显式创建请求；抛出错误、无效返回或超时会让创建失败。已有工作区和目录查找、导入不受影响。
 
+该 Hook 对在 App 中创建的工作区和通过 MCP `create_workspace` 工具创建的工作区都会运行。MCP 请求的 `source.kind` 为 `directory`（`isolation: "local"`）、`managed_directory`（`"managed"`）或 `worktree`（`"worktree"`，其模式体现为 `action`、`refName`、`branchName` 或 `checkoutSource`）；由 Agent 发起时带有 `callerAgentId`，且没有 `firstAgentContext`。Paseo 按你返回的 `source` 创建工作区，因此对 worktree 请求返回 `{ kind: "directory", path }` 会在 `path` 创建目录工作区（例如你预先准备的克隆），而不会创建 worktree。
+
 #### 选择工作区隔离方式 {#choose-workspace-isolation}
 
 ```ts
