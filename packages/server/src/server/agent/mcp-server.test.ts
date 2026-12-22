@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realpathSync } from "node:fs";
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
@@ -7515,6 +7515,164 @@ describe("list_heartbeats MCP tool", () => {
     expect(mine.structuredContent.heartbeats.map((entry: { id: string }) => entry.id)).toEqual([
       "hb-2",
     ]);
+  });
+});
+
+describe("agent cwd policy (daemon.tools.agentCwd)", () => {
+  const logger = createTestLogger();
+  let root: string;
+  // root holds two checkouts and is not one itself, like ~/code; root/denied is a denied prefix.
+  let repo: string;
+  let deniedRepo: string;
+
+  beforeEach(async () => {
+    root = realpathSync(await mkdtemp(join(tmpdir(), "mcp-agent-cwd-")));
+    repo = join(root, "repo");
+    deniedRepo = join(root, "denied", "repo");
+    await mkdir(join(repo, ".git", "objects"), { recursive: true });
+    await mkdir(join(repo, "packages", "app"), { recursive: true });
+    await mkdir(join(deniedRepo, ".git"), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function createPolicyServer(callerAgentId?: string) {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    if (callerAgentId) {
+      spies.agentManager.getAgent.mockReturnValue(
+        createManagedAgent({ id: callerAgentId, cwd: repo, workspaceId: "wks_caller" }),
+      );
+    }
+    const createDirectoryWorkspace = vi.fn(async (cwd: string) =>
+      createPersistedWorkspaceRecord({
+        workspaceId: "wks_created",
+        projectId: null,
+        cwd,
+        kind: "directory",
+        displayName: "created",
+        createdAt: "2026-12-22T00:00:00.000Z",
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+    );
+    const ensureWorkspaceForCreate = vi.fn(async () => "wks_created");
+    const createOrReplace = vi.fn(async (input: CreateScheduleInput) =>
+      createStoredSchedule(input),
+    );
+    const existingSchedule = createStoredSchedule({
+      prompt: "triage",
+      cadence: { type: "cron", expression: "0 9 * * *" },
+      target: { type: "new-agent", config: { provider: "codex", cwd: repo } },
+    } as CreateScheduleInput);
+    const update = vi.fn(async () => existingSchedule);
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      createDirectoryWorkspace,
+      ensureWorkspaceForCreate,
+      scheduleService: {
+        createOrReplace,
+        update,
+        inspect: async () => existingSchedule,
+      } as unknown as ScheduleService,
+      agentCwdPolicy: { requireGitWorkTree: true, deniedPrefixes: [join(root, "denied")] },
+      callerAgentId,
+      logger,
+    });
+    return {
+      server,
+      createDirectoryWorkspace,
+      ensureWorkspaceForCreate,
+      createOrReplace,
+      update,
+      scheduleId: existingSchedule.id,
+    };
+  }
+
+  it("refuses a cwd outside a git work tree or under a denied prefix, and says what to do", async () => {
+    const {
+      server,
+      createDirectoryWorkspace,
+      ensureWorkspaceForCreate,
+      createOrReplace,
+      update,
+      scheduleId,
+    } = await createPolicyServer("caller-agent");
+
+    await expect(
+      invokeToolWithParsedInput(registeredTool(server, "create_workspace"), {
+        isolation: "local",
+        path: root,
+      }),
+    ).rejects.toThrow(
+      new RegExp(
+        `create_workspace refused cwd ${root}: it is not inside a git work tree\\..*omit cwd to stay in your own workspace`,
+      ),
+    );
+    await expect(
+      invokeToolWithParsedInput(registeredTool(server, "create_workspace"), {
+        isolation: "local",
+        path: deniedRepo,
+      }),
+    ).rejects.toThrow(
+      `create_workspace refused cwd ${deniedRepo}: it is inside ${join(root, "denied")}`,
+    );
+    await expect(
+      invokeToolWithParsedInput(registeredTool(server, "create_schedule"), {
+        prompt: "triage",
+        cron: "0 9 * * *",
+        cwd: root,
+      }),
+    ).rejects.toThrow(/create_schedule refused cwd .*not inside a git work tree/);
+    await expect(
+      registeredTool(server, "update_schedule").handler({ id: scheduleId, cwd: deniedRepo }),
+    ).rejects.toThrow(/update_schedule refused cwd .*it is inside/);
+    expect(createDirectoryWorkspace).not.toHaveBeenCalled();
+    expect(createOrReplace).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+
+    // A top-level caller (another daemon's agent with the daemon password) names its own cwd.
+    const topLevel = await createPolicyServer();
+    await expect(
+      registeredTool(topLevel.server, "create_agent").handler({
+        cwd: root,
+        title: "Line",
+        provider: "codex/gpt-5.4",
+        initialPrompt: "Build it",
+      }),
+    ).rejects.toThrow(/create_agent refused cwd .*not inside a git work tree/);
+    expect(topLevel.ensureWorkspaceForCreate).not.toHaveBeenCalled();
+    expect(ensureWorkspaceForCreate).not.toHaveBeenCalled();
+  });
+
+  it("allows a cwd inside a checkout that is not under a denied prefix", async () => {
+    const { server, createDirectoryWorkspace, createOrReplace } =
+      await createPolicyServer("caller-agent");
+    const subdirectory = join(repo, "packages", "app");
+
+    const created = await invokeToolWithParsedInput(registeredTool(server, "create_workspace"), {
+      isolation: "local",
+      path: subdirectory,
+    });
+    await invokeToolWithParsedInput(registeredTool(server, "create_schedule"), {
+      prompt: "triage",
+      cron: "0 9 * * *",
+      cwd: repo,
+    });
+
+    expect(created.structuredContent.workspaceId).toBe("wks_created");
+    expect(createDirectoryWorkspace).toHaveBeenCalledWith(
+      subdirectory,
+      undefined,
+      undefined,
+      expect.anything(),
+    );
+    expect(createOrReplace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({ config: expect.objectContaining({ cwd: repo }) }),
+      }),
+    );
   });
 });
 

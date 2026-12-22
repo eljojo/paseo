@@ -40,6 +40,8 @@ Stored at `$PASEO_HOME/config.json` (`~/.paseo/config.json` by default). The dae
 | `daemon.tools.groups.schedules`            | `boolean`            | `true`                                         | Enable schedule and heartbeat tools for agents.                                                                                                               |
 | `daemon.tools.groups.changeRequests`       | `boolean`            | `true`                                         | Enable change-request (PR/MR) tools for agents.                                                                                                               |
 | `daemon.tools.groups.browser`              | `boolean`            | `false`                                        | Enable browser automation tools for agents. Replaces deprecated `daemon.browserTools.enabled`.                                                                |
+| `daemon.tools.agentCwd.requireGitWorkTree` | `boolean`            | `false`                                        | Refuse a `cwd` outside a git work tree for agents, workspaces, and schedules created through MCP. See [Limit where agents start work](/docs/mcp#agent-cwd).   |
+| `daemon.tools.agentCwd.deniedPrefixes`     | `string[]`           | `[]`                                           | Directories, and everything under them, where MCP callers may not create agents, workspaces, or schedules.                                                    |
 | `daemon.usage.enabled`                     | `boolean`            | `true`                                         | Enable host-wide plan usage discovery and vendor checks.                                                                                                      |
 | `daemon.git.maxProcessesPerSecond`         | `number`             | `64`                                           | Positive integer limit on Git processes started per second.                                                                                                   |
 | `daemon.git.maxProcessConcurrency`         | `number`             | `8`                                            | Positive integer limit on concurrent Git processes.                                                                                                           |
@@ -147,6 +149,7 @@ Running `paseo reload` (or `paseo daemon config set`) validates the entire `conf
 
 - `daemon.listen` — changing the first (primary) listen address
 - `daemon.relay.endpoint`, `daemon.relay.publicEndpoint`, `daemon.relay.useTls`, and `daemon.relay.publicUseTls`
+- `daemon.tools.agentCwd.*`
 - `daemon.mcpServer.*` (managed live via MCP Server settings and RPCs; direct `config.json` edits require a restart)
 - `worktrees.*` (`worktrees.root`, `worktrees.servicePorts`)
 - `features.webUi.*` (`enabled`, `distDir`)

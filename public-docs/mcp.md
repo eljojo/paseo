@@ -80,6 +80,30 @@ Run `paseo reload` after editing [`config.json`](/docs/reference/configuration#c
 
 This setting limits the tool catalog presented to an agent. It is not a security boundary for an agent that can access the host through a shell.
 
+## Limit where agents start work {#agent-cwd}
+
+Use `daemon.tools.agentCwd` to refuse a working directory an MCP caller picks for `create_agent`, `create_workspace`, `create_schedule`, or `update_schedule`. It applies to every MCP caller on this daemon: its own agents, agents of other daemons that call with the daemon password, and outside clients on `/mcp`. The app is not affected.
+
+```json
+{
+  "daemon": {
+    "tools": {
+      "agentCwd": {
+        "requireGitWorkTree": true,
+        "deniedPrefixes": ["/tmp", "/var/tmp"]
+      }
+    }
+  }
+}
+```
+
+- `requireGitWorkTree` refuses a directory with no `.git` in it or above it: `/tmp`, a home directory, or a folder that holds several checkouts.
+- `deniedPrefixes` refuses each listed directory and everything under it, including through symlinks. Don't list a home directory that holds your checkouts: that refuses every checkout under it, and `requireGitWorkTree` already refuses the home directory itself.
+- The policy checks a `cwd` or `path` the caller passes, and the daemon's own directory that a top-level `create_agent` or `create_schedule` falls back to. An agent that omits `cwd` and works in its own workspace is not checked again, and neither is an existing workspace passed by `workspaceId`.
+- The refusal names the tool, the directory, and the reason, and tells the caller to stay in its own workspace, pass a checkout, or create a worktree.
+
+The daemon reads this setting at startup; run `paseo daemon restart` after changing it.
+
 ## External MCP server
 
 The external MCP server exposes Paseo's top-level tools over stateless JSON-RPC HTTP so clients outside Paseo (such as Claude, ChatGPT, Claude Code, Codex, Cursor, or custom scripts) can read state and orchestrate agents. It is off by default (`daemon.mcpServer.enabled: false`).

@@ -78,6 +78,30 @@ Paseo 通过两个入口提供自动化能力：面向 Paseo 内部 Agent 的内
 
 这项设置仅限制呈现给 Agent 的工具目录。对于可以通过 shell 访问主机的 Agent，它不是安全边界。
 
+## 限制 Agent 开始工作的位置 {#agent-cwd}
+
+使用 `daemon.tools.agentCwd` 拒绝 MCP 调用方为 `create_agent`、`create_workspace`、`create_schedule` 或 `update_schedule` 选择的工作目录。它作用于本守护进程的所有 MCP 调用方：本机 Agent、携带守护进程密码调用的其他守护进程的 Agent，以及 `/mcp` 上的外部客户端。App 不受影响。
+
+```json
+{
+  "daemon": {
+    "tools": {
+      "agentCwd": {
+        "requireGitWorkTree": true,
+        "deniedPrefixes": ["/tmp", "/var/tmp"]
+      }
+    }
+  }
+}
+```
+
+- `requireGitWorkTree` 拒绝自身及上级目录中都没有 `.git` 的目录：`/tmp`、主目录，或包含多个检出的文件夹。
+- `deniedPrefixes` 拒绝所列目录及其下的所有内容，包括经由符号链接的路径。不要列出存放检出的主目录：那会拒绝其下的所有检出，而 `requireGitWorkTree` 已会拒绝主目录本身。
+- 该策略检查调用方传入的 `cwd` 或 `path`，以及顶层 `create_agent` 或 `create_schedule` 回退使用的守护进程自身目录。省略 `cwd`、在自己工作区中工作的 Agent 不会再次检查，通过 `workspaceId` 传入的已有工作区也不会。
+- 拒绝信息会说明工具、目录与原因，并提示调用方留在自己的工作区、传入一个检出，或创建 worktree。
+
+守护进程在启动时读取此设置；修改后请运行 `paseo daemon restart`。
+
 ## 外部 MCP 服务器 {#external-mcp-server}
 
 外部 MCP 服务器通过无状态 JSON-RPC HTTP 公开 Paseo 的顶层工具，让 Paseo 之外的客户端（例如 Claude、ChatGPT、Claude Code、Codex、Cursor 或自定义脚本）能够读取状态并编排 Agent。它默认关闭（`daemon.mcpServer.enabled: false`）。

@@ -355,6 +355,26 @@ export const PersistedConfigSchema = z
               })
               .strict()
               .optional(),
+            agentCwd: z
+              .object({
+                requireGitWorkTree: z
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Refuse a cwd that is not inside a git work tree for agents, workspaces and schedules created through MCP.",
+                  ),
+                deniedPrefixes: z
+                  .array(z.string())
+                  .optional()
+                  .describe(
+                    "Directories (and everything under them) where MCP callers may not create agents, workspaces or schedules.",
+                  ),
+              })
+              .strict()
+              .optional()
+              .describe(
+                "Where MCP callers may start work: create_agent, create_workspace, create_schedule and update_schedule. The app is not affected. Read at startup.",
+              ),
           })
           .strict()
           .optional(),

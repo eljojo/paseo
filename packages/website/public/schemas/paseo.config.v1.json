@@ -93,6 +93,24 @@
                 }
               },
               "additionalProperties": false
+            },
+            "agentCwd": {
+              "description": "Where MCP callers may start work: create_agent, create_workspace, create_schedule and update_schedule. The app is not affected. Read at startup.",
+              "type": "object",
+              "properties": {
+                "requireGitWorkTree": {
+                  "description": "Refuse a cwd that is not inside a git work tree for agents, workspaces and schedules created through MCP.",
+                  "type": "boolean"
+                },
+                "deniedPrefixes": {
+                  "description": "Directories (and everything under them) where MCP callers may not create agents, workspaces or schedules.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false

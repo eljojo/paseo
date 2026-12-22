@@ -159,6 +159,7 @@ import {
 } from "./types.js";
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { isPaseoToolEnabled } from "../paseo-tool-policy.js";
+import { assertAgentCwdAllowed, type AgentCwdPolicy } from "./agent-cwd-policy.js";
 import { createAgentCallerPolicy } from "../agent-caller-policy.js";
 
 export interface PaseoToolHostDependencies {
@@ -230,6 +231,7 @@ export interface PaseoToolHostDependencies {
     context?: { background?: boolean; callerWorkspaceId?: string },
   ) => Promise<string>;
   toolsConfig?: ResolvedDaemonToolsConfig;
+  agentCwdPolicy?: AgentCwdPolicy;
   allowedPermissions?: ReadonlySet<DaemonPermission>;
   // COMPAT(legacyBrowserToolsOption): added in v0.18.2, prefer toolsConfig.groups.browser.
   browserToolsEnabled?: boolean;
@@ -1169,6 +1171,20 @@ function createToolCatalog(
     return { providerOptions: callerAgent.config.providerOptions };
   };
 
+  // A cwd the caller names, or the daemon's own cwd a top-level caller falls back to. A default
+  // that reuses the calling agent's own workspace is not checked again.
+  const assertCwdAllowed = (tool: string, cwd: string): Promise<void> =>
+    assertAgentCwdAllowed({ policy: options.agentCwdPolicy, tool, cwd });
+  // Checks `cwd` only when the caller passed `namedPath`, the input it was resolved from.
+  const assertNamedCwdAllowed = async (
+    tool: string,
+    namedPath: string | undefined,
+    cwd: string | null,
+  ): Promise<void> => {
+    if (namedPath === undefined || cwd === null) return;
+    await assertCwdAllowed(tool, cwd);
+  };
+
   const resolveScopedCwd = (requestedCwd?: string, opts?: { required?: boolean }): string => {
     const callerAgent = resolveCallerAgent();
     if (callerAgent) {
@@ -1838,6 +1854,7 @@ function createToolCatalog(
         });
       } else if (isolation === "local") {
         const cwd = resolveScopedCwd(path, { required: true });
+        await assertNamedCwdAllowed("create_workspace", path, cwd);
         if (!(await isExistingDirectory(cwd))) {
           throw new PaseoToolInputError(`Directory not found: ${cwd}`);
         }
@@ -1853,6 +1870,7 @@ function createToolCatalog(
       } else {
         let cwd =
           path !== undefined || !projectId ? resolveScopedCwd(path, { required: true }) : null;
+        await assertNamedCwdAllowed("create_workspace", path, cwd);
         if (!cwd) {
           if (!options.projectRegistry) {
             throw new Error("Project registry is not configured");
@@ -2410,6 +2428,7 @@ function createToolCatalog(
         throw new Error("Workspace creation is not configured");
       }
       const cwd = process.cwd();
+      await assertCwdAllowed("create_agent", cwd);
       return {
         cwd,
         workspaceId: await options.ensureWorkspaceForCreate(
@@ -2482,8 +2501,10 @@ function createToolCatalog(
       if (!callerAgent?.workspaceId) {
         throw new PaseoToolInputError(`Caller agent ${callerAgentId} has no current workspace`);
       }
+      const cwd = resolveScopedCwd(workspace.cwd);
+      await assertNamedCwdAllowed("create_agent", workspace.cwd, cwd);
       return {
-        cwd: resolveScopedCwd(workspace.cwd),
+        cwd,
         workspaceId: callerAgent.workspaceId,
       };
     }
@@ -2501,6 +2522,7 @@ function createToolCatalog(
       const cwd = workspace.cwd
         ? resolveScopedCwd(workspace.cwd, { required: true })
         : existingWorkspace.cwd;
+      await assertNamedCwdAllowed("create_agent", workspace.cwd || undefined, cwd);
       const lockedCwd = callerContext?.lockedCwd?.trim();
       if (lockedCwd && !isSameOrDescendantPath(expandUserPath(lockedCwd), cwd)) {
         throw new PaseoToolInputError(
@@ -2515,6 +2537,7 @@ function createToolCatalog(
 
     if (workspace.source.kind === "directory") {
       const cwd = resolveScopedCwd(workspace.source.path, { required: true });
+      await assertCwdAllowed("create_agent", cwd);
       if (!options.ensureWorkspaceForCreate) {
         throw new Error("Workspace creation is not configured");
       }
@@ -3814,19 +3837,23 @@ function createToolCatalog(
 
       const expiresAt = buildScheduleExpiry(expiresIn);
       const runTimeoutMs = buildScheduleRunTimeout(runTimeout);
+      const target = resolveNewAgentScheduleTarget({
+        provider,
+        cwd,
+        isolation,
+        archiveOnFinish,
+        modeId,
+      });
+      if (cwd?.trim() || !callerAgentId) {
+        await assertCwdAllowed("create_schedule", target.config.cwd);
+      }
       const schedule = await scheduleService.createOrReplace({
         prompt: prompt.trim(),
         cadence: buildCronScheduleCadence({
           cron,
           ...(timezone !== undefined ? { timezone } : {}),
         }),
-        target: resolveNewAgentScheduleTarget({
-          provider,
-          cwd,
-          isolation,
-          archiveOnFinish,
-          modeId,
-        }),
+        target,
         ...(name?.trim() ? { name: name.trim() } : {}),
         ...(maxRuns === undefined ? {} : { maxRuns }),
         ...(expiresAt === undefined ? {} : { expiresAt }),
@@ -4274,6 +4301,9 @@ function createToolCatalog(
       }
 
       await requireScheduleTarget(input.id, "new-agent");
+      if (input.cwd !== undefined) {
+        await assertCwdAllowed("update_schedule", expandUserPath(input.cwd));
+      }
       const schedule = await scheduleService.update(buildScheduleUpdateInput(input));
 
       return {

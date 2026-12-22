@@ -38,6 +38,8 @@ nav: 配置
 | `daemon.tools.groups.schedules`            | `boolean`            | `true`                            | 为 Agent 启用定时任务与 heartbeat 工具组。                                                                                                         |
 | `daemon.tools.groups.changeRequests`       | `boolean`            | `true`                            | 为 Agent 启用变更请求（PR/MR）工具组。                                                                                                             |
 | `daemon.tools.groups.browser`              | `boolean`            | `false`                           | 为 Agent 启用浏览器自动化工具组。替代已弃用的 `daemon.browserTools.enabled`。                                                                      |
+| `daemon.tools.agentCwd.requireGitWorkTree` | `boolean`            | `false`                           | 对通过 MCP 创建的 Agent、工作区与计划任务，拒绝不在 git 工作树内的 `cwd`。见[限制 Agent 开始工作的位置](/docs/mcp#agent-cwd)。                     |
+| `daemon.tools.agentCwd.deniedPrefixes`     | `string[]`           | `[]`                              | MCP 调用方不得在其中（含子目录）创建 Agent、工作区或计划任务的目录。                                                                               |
 | `daemon.usage.enabled`                     | `boolean`            | `true`                            | 启用主机级的用量发现与供应商用量检查。                                                                                                             |
 | `daemon.git.maxProcessesPerSecond`         | `number`             | `64`                              | 每秒允许启动的 Git 进程数上限（正整数）。                                                                                                          |
 | `daemon.git.maxProcessConcurrency`         | `number`             | `8`                               | 允许并发运行的 Git 进程数上限（正整数）。                                                                                                          |
@@ -145,6 +147,7 @@ nav: 配置
 
 - `daemon.listen`：修改第一个（主）监听地址
 - `daemon.relay.endpoint`、`daemon.relay.publicEndpoint`、`daemon.relay.useTls` 与 `daemon.relay.publicUseTls`
+- `daemon.tools.agentCwd.*`
 - `daemon.mcpServer.*`（通过 MCP Server 设置与 RPC 可实时生效；直接编辑 `config.json` 需要重启）
 - `worktrees.*`（`worktrees.root`、`worktrees.servicePorts`）
 - `features.webUi.*`（`enabled`、`distDir`）

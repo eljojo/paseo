@@ -71,6 +71,22 @@ describe("daemon.tools config resolution and backward compatibility", () => {
     expect(config.browserToolsEnabled).toBe(true);
   });
 
+  test("reads daemon.tools.agentCwd and applies no cwd policy when it is absent", async () => {
+    const policyHome = await createPaseoHome({
+      version: 1,
+      daemon: {
+        tools: { agentCwd: { requireGitWorkTree: true, deniedPrefixes: ["/tmp", "/var/tmp"] } },
+      },
+    });
+    expect(loadConfig(policyHome, { env: {} }).agentCwdPolicy).toEqual({
+      requireGitWorkTree: true,
+      deniedPrefixes: ["/tmp", "/var/tmp"],
+    });
+
+    const defaultHome = await createPaseoHome({ version: 1 });
+    expect(loadConfig(defaultHome, { env: {} }).agentCwdPolicy).toBeUndefined();
+  });
+
   test("falls back to legacy daemon.mcp.enabled and daemon.mcp.injectIntoAgents when daemon.tools is absent", async () => {
     const disabledMcpHome = await createPaseoHome({
       version: 1,

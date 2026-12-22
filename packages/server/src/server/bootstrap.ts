@@ -173,6 +173,7 @@ import {
   type CliConfigOverrides,
 } from "./config.js";
 import { isPaseoToolPolicyEnabled, resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
+import type { AgentCwdPolicy } from "./agent/tools/agent-cwd-policy.js";
 import { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { DaemonConfigBrowserToolsPolicy } from "./browser-tools/policy.js";
 import { WorkspaceGitServiceImpl } from "./workspace-git-service.js";
@@ -414,6 +415,8 @@ export interface PaseoDaemonConfig {
   hostnames?: HostnamesConfig;
   trustedProxies?: true | string[];
   tools?: ResolvedDaemonToolsConfig;
+  /** Where MCP callers may start agents, workspaces and scheduled runs. */
+  agentCwdPolicy?: AgentCwdPolicy;
   mcpEnabled?: boolean;
   mcpInjectIntoAgents?: boolean;
   usageEnabled?: boolean;
@@ -2047,6 +2050,7 @@ async function assemblePaseoDaemon({
     ensureWorkspaceForCreate: createAgentCommandDependencies.ensureWorkspaceForCreate,
     createPaseoWorktree: createAgentCommandDependencies.createPaseoWorktree,
     toolsConfig: getCurrentToolsConfig(),
+    agentCwdPolicy: config.agentCwdPolicy,
     browserToolsEnabled: browserToolsPolicy.isEnabled(),
     browserToolsBroker,
     paseoToolPolicy:
