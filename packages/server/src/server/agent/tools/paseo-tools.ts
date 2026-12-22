@@ -3147,7 +3147,7 @@ function createToolCatalog(
     {
       title: "List agents",
       description:
-        "List agents on this host as compact summaries. With no arguments it lists every unarchived agent on the host, background agents (those started by another agent) included. Supports search query, workspaceId, cwd, statuses, and labels filtering, bounded by limit (default 20, max 100). leftOut says how many agents the answer did not include, and why.",
+        "List agents on this host as compact summaries. With no arguments it lists every unarchived agent on the host, background agents (those started by another agent) included. Supports search query, workspaceId, cwd, statuses, and labels filtering, bounded by limit (default 20, max 500). leftOut says how many agents the answer did not include, and why.",
       inputSchema: {
         query: z
           .string()
@@ -3182,10 +3182,12 @@ function createToolCatalog(
           .number()
           .int()
           .positive()
-          .max(100)
+          // 500, not upstream's 100: callers written against the pre-rebase fork, which took
+          // any limit, send 200 (lisa's hypervisor-wake polls every daemon with it).
+          .max(500)
           .optional()
           .default(20)
-          .describe("Maximum number of agents to return (default 20, max 100)."),
+          .describe("Maximum number of agents to return (default 20, max 500)."),
       },
       outputSchema: {
         agents: z.array(AgentDiscoveryItemSchema),

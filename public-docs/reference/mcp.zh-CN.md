@@ -293,7 +293,7 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 | `labels`            | `Record<string, string>`                                              | 否   | 按精确标签键值对筛选。                                               |
 | `includeArchived`   | `boolean`                                                             | 否   | 是否包含已归档 Agent。默认 `false`。                                 |
 | `includeBackground` | `boolean`                                                             | 否   | 是否包含后台 Agent 及后台工作区中的 Agent。默认 `true`。             |
-| `limit`             | `integer`                                                             | 否   | 最大返回数量（`1..100`）。默认 `20`。                                |
+| `limit`             | `integer`                                                             | 否   | 最大返回数量（`1..500`）。默认 `20`。                                |
 | `serverId`          | `string`                                                              | 否   | 来自 `list_hosts` 的目标主机 ID；省略表示当前主机。                  |
 
 :::

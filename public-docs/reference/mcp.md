@@ -78,9 +78,9 @@ Returns plan usage reports (`reports`) by provider account, with usage windows a
 
 Plan usage is account-wide, not per-agent: every session on the account draws down the same windows, so it answers how much headroom is left before launching more agents, never what one agent has spent. Readings are cached for five minutes; `forceRefresh` asks each provider again and costs one upstream request per provider.
 
-| Parameter      | Type      | Required | Description                                                                                       |
-| -------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
-| `forceRefresh` | `boolean` | No       | Refresh the reports from their usage sources, including sources that fetch only on request.       |
+| Parameter      | Type      | Required | Description                                                                                 |
+| -------------- | --------- | -------- | ------------------------------------------------------------------------------------------- |
+| `forceRefresh` | `boolean` | No       | Refresh the reports from their usage sources, including sources that fetch only on request. |
 
 :::
 
@@ -293,7 +293,7 @@ Lists agents as compact rows ordered by attention. With no arguments it lists ev
 | `labels`            | `Record<string, string>`                                              | No       | Filter by exact label key/value pairs.                                                           |
 | `includeArchived`   | `boolean`                                                             | No       | Include archived agents. Default: `false`.                                                       |
 | `includeBackground` | `boolean`                                                             | No       | Include background agents and agents in background workspaces. Default: `true`.                  |
-| `limit`             | `integer`                                                             | No       | Maximum agents to return (`1..100`). Default: `20`.                                              |
+| `limit`             | `integer`                                                             | No       | Maximum agents to return (`1..500`). Default: `20`.                                              |
 | `serverId`          | `string`                                                              | No       | Destination host ID from `list_hosts`. Omit for this host.                                       |
 
 :::
@@ -325,9 +325,9 @@ Soft-deletes an agent, interrupting an active run if needed, and removes it from
 
 Removes an agent's parent link so archiving its former parent no longer archives it. A supervisor about to be replaced or archived detaches each agent it started. The agent keeps running and keeps its `cwd` and workspace. Fails if the agent is unknown, archived, or has no parent. Returns `{ agentId, previousParentAgentId }`.
 
-| Parameter | Type     | Required | Description                       |
-| --------- | -------- | -------- | --------------------------------- |
-| `agentId` | `string` | Yes      | Agent to detach from its parent.  |
+| Parameter | Type     | Required | Description                      |
+| --------- | -------- | -------- | -------------------------------- |
+| `agentId` | `string` | Yes      | Agent to detach from its parent. |
 
 :::
 
@@ -615,16 +615,16 @@ Runs a new-agent schedule once immediately without altering its cron cadence.
 
 Creates a recurring cron prompt delivered into the calling agent's own conversation, or into another active agent with `agentId`. A top-level caller, such as a supervisor on another daemon, has no conversation to default to: it must pass `agentId`, and the heartbeat records no creating agent. Reusing the name of an existing heartbeat on the same target replaces it in place and returns the same id; the same name on a different target is a separate heartbeat. `createdByAgentId` is the agent whose call last created or replaced it.
 
-| Parameter   | Type      | Required | Description                                                      |
-| ----------- | --------- | -------- | ---------------------------------------------------------------- |
-| `prompt`    | `string`  | Yes      | Prompt delivered on each tick.                                   |
-| `cron`      | `string`  | Yes      | Five-field cron expression.                                      |
-| `timezone`  | `string`  | No       | IANA time zone (default `UTC`).                                  |
-| `name`      | `string`  | No       | Optional heartbeat name.                                         |
-| `maxRuns`   | `integer` | No       | Maximum number of ticks (positive integer).                      |
-| `expiresIn` | `string`  | No       | Relative expiry duration (integer seconds or `s`/`m`/`h` units). |
-| `runTimeout` | `string` | No       | Longest a single run may take (for example `30m`). Omit for no limit. |
-| `agentId`   | `string`  | Top-level | Agent the heartbeat fires into. Defaults to the caller in agent scope. Must be an existing, non-archived agent. |
+| Parameter    | Type      | Required  | Description                                                                                                     |
+| ------------ | --------- | --------- | --------------------------------------------------------------------------------------------------------------- |
+| `prompt`     | `string`  | Yes       | Prompt delivered on each tick.                                                                                  |
+| `cron`       | `string`  | Yes       | Five-field cron expression.                                                                                     |
+| `timezone`   | `string`  | No        | IANA time zone (default `UTC`).                                                                                 |
+| `name`       | `string`  | No        | Optional heartbeat name.                                                                                        |
+| `maxRuns`    | `integer` | No        | Maximum number of ticks (positive integer).                                                                     |
+| `expiresIn`  | `string`  | No        | Relative expiry duration (integer seconds or `s`/`m`/`h` units).                                                |
+| `runTimeout` | `string`  | No        | Longest a single run may take (for example `30m`). Omit for no limit.                                           |
+| `agentId`    | `string`  | Top-level | Agent the heartbeat fires into. Defaults to the caller in agent scope. Must be an existing, non-archived agent. |
 
 :::
 
@@ -644,9 +644,9 @@ Deletes any heartbeat by id, whichever agent it fires into, and withdraws any de
 
 Lists the heartbeats firing into agents on this host (`heartbeats`), in the same summary shape as `list_schedules`.
 
-| Parameter | Type     | Required | Description                                                          |
-| --------- | -------- | -------- | -------------------------------------------------------------------- |
-| `agentId` | `string` | No       | Only heartbeats firing into this agent. Omit for every heartbeat.    |
+| Parameter | Type     | Required | Description                                                       |
+| --------- | -------- | -------- | ----------------------------------------------------------------- |
+| `agentId` | `string` | No       | Only heartbeats firing into this agent. Omit for every heartbeat. |
 
 :::
 

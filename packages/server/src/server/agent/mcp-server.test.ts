@@ -10437,6 +10437,31 @@ describe("agent snapshot MCP serialization", () => {
     );
   });
 
+  it("accepts a list_agents limit of 200, which callers of the pre-rebase fork send", async () => {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    const now = Date.now();
+    const archivedRecords = Array.from({ length: 250 }, (_, index) =>
+      createStoredRecord({
+        id: `archived-${index.toString().padStart(3, "0")}`,
+        archivedAt: new Date(now - index * 60 * 1000).toISOString(),
+        updatedAt: new Date(now - index * 60 * 1000).toISOString(),
+      }),
+    );
+    spies.agentStorage.listActive.mockResolvedValue(archivedRecords);
+
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      logger,
+      providerSnapshotManager: createClaudeOnlyManager(),
+    });
+    const tool = registeredTool(server, "list_agents");
+    const response = await invokeToolWithParsedInput(tool, { includeArchived: true, limit: 200 });
+
+    expect(response.structuredContent).toMatchObject({ totalCount: 250, hasMore: true });
+    expect(agentsOf(response)).toHaveLength(200);
+  });
+
   it("returns compact list items for stored archived agents", async () => {
     const { agentManager, agentStorage, spies } = createTestDeps();
     const now = new Date().toISOString();
