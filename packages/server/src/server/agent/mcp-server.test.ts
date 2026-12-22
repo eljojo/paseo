@@ -1431,6 +1431,41 @@ describe("browser MCP tools", () => {
     }
   });
 
+  // Tools follow the mechanism they exist for, so a new tool tagged with one goes with it.
+  it.each([
+    {
+      off: "terminals" as const,
+      gone: ["create_terminal", "send_terminal_keys", "list_terminals", "capture_terminal"],
+      kept: ["start_workspace_script", "list_workspace_scripts"],
+    },
+    {
+      off: "repositoryAutomation" as const,
+      gone: ["start_workspace_script", "stop_workspace_script", "list_workspace_scripts"],
+      kept: ["create_terminal", "send_terminal_keys"],
+    },
+  ])("drops only the $off tools while that mechanism is off", async ({ off, gone, kept }) => {
+    const server = await createAgentMcpServer({
+      agentManager: new BoundaryAgentManagerFake() as AgentManager,
+      agentStorage: new BoundaryAgentStorageFake() as AgentStorage,
+      providerSnapshotManager:
+        new BoundaryProviderSnapshotManagerFake() as unknown as ProviderSnapshotManager,
+      terminalManager: createTerminalManagerStub(),
+      callerAgentId: "agent-1",
+      disabledAgentMechanisms: new Set([off]),
+      logger,
+    });
+    const client = await connectInMemoryMcpClient(server);
+
+    try {
+      const toolNames = (await client.listTools()).tools.map((tool) => tool.name);
+      for (const name of gone) expect(toolNames).not.toContain(name);
+      expect(toolNames).toEqual(expect.arrayContaining([...kept, "create_agent"]));
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
   it("wires browser tools through the browser tools broker", async () => {
     const { agentManager, agentStorage, spies } = createTestDeps();
     spies.agentManager.getAgent.mockReturnValue({

@@ -511,6 +511,56 @@ describe("archiveByScope", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  // An archive an MCP caller asks for while daemon.tools.agentRepositoryAutomation is false.
+  test.each([
+    { runTeardownCommands: false, ran: false },
+    { runTeardownCommands: true, ran: true },
+  ])(
+    "workspace scope with runTeardownCommands $runTeardownCommands runs teardown: $ran",
+    async ({ runTeardownCommands, ran }) => {
+      const { tempDir, repoDir } = createGitRepo();
+      const marker = path.join(repoDir, "agent-teardown.log");
+      writeFileSync(
+        path.join(repoDir, "paseo.json"),
+        JSON.stringify({
+          worktree: {
+            teardown: [`node -e "require('fs').writeFileSync('${marker}', 'ran')"`],
+          },
+        }),
+      );
+      execFileSync("git", ["add", "."], { cwd: repoDir, stdio: "pipe" });
+      execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "agent teardown"], {
+        cwd: repoDir,
+        stdio: "pipe",
+      });
+      const paseoHome = path.join(tempDir, ".paseo");
+      const worktree = await createPaseoOwnedWorktree(repoDir, paseoHome, "agent-teardown");
+      const workspaceId = "ws-agent-teardown";
+      const deps = createArchiveDeps({
+        paseoHome,
+        activeWorkspaces: [
+          {
+            workspaceId,
+            cwd: worktree.worktreePath,
+            kind: "worktree",
+            worktreeRoot: worktree.worktreePath,
+            isPaseoOwnedWorktree: true,
+            mainRepoRoot: repoDir,
+          },
+        ],
+      });
+      deps.runTeardownCommands = runTeardownCommands;
+
+      const result = await archiveByScope(deps, {
+        scope: { kind: "workspace", workspaceId },
+        requestId: "req-agent-teardown",
+      });
+
+      expect(result.archivedWorkspaceIds).toEqual([workspaceId]);
+      expect(existsSync(marker)).toBe(ran);
+    },
+  );
+
   describe("teardown approval gating", () => {
     const sampleBlockedSource = (number = 42) => ({
       kind: "change_request" as const,

@@ -67,6 +67,8 @@ export interface ArchiveDependencies {
   stopWorkspaceSetup?: (workspaceId: string) => Promise<void>;
   assertWorkspaceAutomationAllowed: (workspaceId: string) => Promise<void>;
   isCheckoutUntrusted: (checkoutPath: string) => Promise<boolean>;
+  /** False skips the checkout's paseo.json teardown commands, as for an archive an agent asked for. */
+  runTeardownCommands?: boolean;
   sessionLogger?: Logger;
   /** Plugins' lifecycle, for `command.run.before` on teardown commands. */
   lifecycle: Pick<PluginLifecycle, "before"> | null;

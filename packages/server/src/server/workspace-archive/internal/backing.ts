@@ -245,6 +245,7 @@ class PaseoWorktreeBacking implements WorkspaceBacking {
       | "sessionLogger"
       | "assertWorkspaceAutomationAllowed"
       | "isCheckoutUntrusted"
+      | "runTeardownCommands"
       | "lifecycle"
     >,
   ) {
@@ -269,8 +270,10 @@ class PaseoWorktreeBacking implements WorkspaceBacking {
       teardownPlan.untrustedBacking ||
       Boolean(await this.dependencies.isCheckoutUntrusted(this.path));
 
+    const teardownTargets =
+      this.dependencies.runTeardownCommands === false ? [] : teardownPlan.allowedTargets;
     try {
-      for (const teardownTarget of uniqueTeardownTargets(teardownPlan.allowedTargets)) {
+      for (const teardownTarget of uniqueTeardownTargets(teardownTargets)) {
         options.checkpoint();
         await runWorktreeTeardownCommands({
           worktreePath: this.path,

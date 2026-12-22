@@ -705,6 +705,8 @@ export function resolveConfigFromPersisted(
     desktopManaged: env.PASEO_DESKTOP_MANAGED === "1",
     worktreesRoot: resolveWorktreesRoot(paseoHome, persisted),
     agentCwdPolicy: persisted.daemon?.tools?.agentCwd,
+    agentTerminals: persisted.daemon?.tools?.agentTerminals ?? true,
+    agentRepositoryAutomation: persisted.daemon?.tools?.agentRepositoryAutomation ?? true,
     pluginRegistries: persisted.pluginRegistries,
     pluginRegistryUrl: env.PASEO_PLUGIN_REGISTRY,
     mcpDebug: env.MCP_DEBUG === "1",

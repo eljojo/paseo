@@ -78,6 +78,27 @@ Paseo 通过两个入口提供自动化能力：面向 Paseo 内部 Agent 的内
 
 这项设置仅限制呈现给 Agent 的工具目录。对于可以通过 shell 访问主机的 Agent，它不是安全边界。
 
+## 为 Agent 关闭终端与仓库自动化 {#agent-mechanisms}
+
+终端、工作区脚本，以及 `paseo.json` 中的 setup、teardown 和终端命令，都由守护进程以其用户身份运行，不受 Agent 启动命令所施加的沙箱约束。Agent 可以修改其检出中的 `paseo.json`，因此在为 Agent 启用沙箱的主机上，请为它们关闭这些机制：
+
+```json
+{
+  "daemon": {
+    "tools": {
+      "agentTerminals": false,
+      "agentRepositoryAutomation": false
+    }
+  }
+}
+```
+
+- `agentTerminals: false` 拒绝创建终端和向终端发送输入。终端工具会从工具目录中移除。
+- `agentRepositoryAutomation: false` 阻止 `paseo.json` 中的脚本与服务启动；通过 `create_workspace` 创建的 worktree 不运行 setup 命令，也不启动自动终端；通过 `archive_workspace` 归档时跳过 teardown 命令。工作区脚本工具会从工具目录中移除。
+- 两者都作用于本守护进程的所有 MCP 调用方：本机 Agent、携带守护进程密码调用的其他守护进程的 Agent，以及 `/mcp` 上的外部客户端。之后为这些机制新增的工具也会随之移除。
+- App 保留所有机制。
+- 两者默认为 `true`。守护进程在启动时读取；修改后请运行 `paseo daemon restart`。
+
 ## 限制 Agent 开始工作的位置 {#agent-cwd}
 
 使用 `daemon.tools.agentCwd` 拒绝 MCP 调用方为 `create_agent`、`create_workspace`、`create_schedule` 或 `update_schedule` 选择的工作目录。它作用于本守护进程的所有 MCP 调用方：本机 Agent、携带守护进程密码调用的其他守护进程的 Agent，以及 `/mcp` 上的外部客户端。App 不受影响。

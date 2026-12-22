@@ -80,6 +80,27 @@ Run `paseo reload` after editing [`config.json`](/docs/reference/configuration#c
 
 This setting limits the tool catalog presented to an agent. It is not a security boundary for an agent that can access the host through a shell.
 
+## Turn off terminals and repository automation for agents {#agent-mechanisms}
+
+Terminals, workspace scripts, and the `paseo.json` setup, teardown, and terminal commands all run from the daemon, as the daemon's user and outside any sandbox an agent's launch command applies. An agent can edit `paseo.json` in its checkout, so on a host that sandboxes its agents, turn these mechanisms off for them:
+
+```json
+{
+  "daemon": {
+    "tools": {
+      "agentTerminals": false,
+      "agentRepositoryAutomation": false
+    }
+  }
+}
+```
+
+- `agentTerminals: false` refuses creating a terminal and sending a terminal input. The terminal tools leave the catalog.
+- `agentRepositoryAutomation: false` keeps `paseo.json` scripts and services from starting, and a worktree created through `create_workspace` gets no setup commands or automatic terminals. Archiving through `archive_workspace` skips teardown commands. The workspace script tools leave the catalog.
+- Both apply to every MCP caller on this daemon: its own agents, agents of other daemons that call with the daemon password, and outside clients on `/mcp`. A tool added later for one of these mechanisms leaves the catalog with it.
+- The app keeps every mechanism.
+- Both default to `true`. The daemon reads them at startup; run `paseo daemon restart` after changing them.
+
 ## Limit where agents start work {#agent-cwd}
 
 Use `daemon.tools.agentCwd` to refuse a working directory an MCP caller picks for `create_agent`, `create_workspace`, `create_schedule`, or `update_schedule`. It applies to every MCP caller on this daemon: its own agents, agents of other daemons that call with the daemon password, and outside clients on `/mcp`. The app is not affected.

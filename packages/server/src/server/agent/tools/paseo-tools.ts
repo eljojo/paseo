@@ -43,6 +43,7 @@ import {
   isBuiltInToolGroup,
   isToolAllowedInScope,
   type BuiltInToolName,
+  type PaseoToolMetadata,
 } from "./tool-metadata.js";
 import { featuresFromControls } from "@getpaseo/protocol/option-controls";
 import {
@@ -160,6 +161,7 @@ import {
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { isPaseoToolEnabled } from "../paseo-tool-policy.js";
 import { assertAgentCwdAllowed, type AgentCwdPolicy } from "./agent-cwd-policy.js";
+import type { AgentMechanism } from "../agent-mechanisms.js";
 import type { PluginWireBeforeRequests } from "../../plugins/lifecycle/index.js";
 import { createAgentCallerPolicy } from "../agent-caller-policy.js";
 
@@ -233,6 +235,8 @@ export interface PaseoToolHostDependencies {
   ) => Promise<string>;
   toolsConfig?: ResolvedDaemonToolsConfig;
   agentCwdPolicy?: AgentCwdPolicy;
+  /** Mechanisms turned off for MCP callers: tools that exist for one leave the catalog. */
+  disabledAgentMechanisms?: ReadonlySet<AgentMechanism>;
   allowedPermissions?: ReadonlySet<DaemonPermission>;
   // COMPAT(legacyBrowserToolsOption): added in v0.18.2, prefer toolsConfig.groups.browser.
   browserToolsEnabled?: boolean;
@@ -955,7 +959,7 @@ function createToolCatalog(
     handler: (input: any, context: PaseoToolExecutionContext) => Promise<PaseoToolResult>,
   ) => {
     builtinNames.add(name);
-    const metadata = BUILTIN_TOOL_METADATA[name];
+    const metadata: PaseoToolMetadata = BUILTIN_TOOL_METADATA[name];
     if (!isToolAllowedInScope(metadata.scope, scope)) {
       return;
     }
@@ -970,6 +974,9 @@ function createToolCatalog(
       return;
     }
     if (!isPaseoToolEnabled(options.paseoToolPolicy, name)) {
+      return;
+    }
+    if (metadata.mechanism && options.disabledAgentMechanisms?.has(metadata.mechanism)) {
       return;
     }
     const operation = hostTools.get(name as Parameters<typeof hostTools.get>[0]);

@@ -81,6 +81,8 @@ interface CreatePaseoWorktreeWorkflowDependencies extends CreatePaseoWorktreeInB
   }) => void;
   startWorkspaceSetup?: (workspaceId: string, operation: WorkspaceSetupOperation) => void;
   assertWorkspaceAutomationAllowed?: (workspaceId: string) => Promise<void>;
+  /** False creates the worktree without its paseo.json setup commands and auto-terminals. */
+  runRepositoryAutomation?: boolean;
 }
 
 export type CreatePaseoWorktreeWorkflowResult = CreatePaseoWorktreeResult;
@@ -406,6 +408,7 @@ export async function createPaseoWorktreeWorkflow(
         },
         signal,
       );
+    if (dependencies.runRepositoryAutomation === false) return;
     if (dependencies.startWorkspaceSetup) {
       dependencies.startWorkspaceSetup(workspace.workspaceId, runSetup);
     } else {

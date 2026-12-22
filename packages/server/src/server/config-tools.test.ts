@@ -71,6 +71,18 @@ describe("daemon.tools config resolution and backward compatibility", () => {
     expect(config.browserToolsEnabled).toBe(true);
   });
 
+  test("reads daemon.tools.agentTerminals and agentRepositoryAutomation, on by default", async () => {
+    const offHome = await createPaseoHome({
+      version: 1,
+      daemon: { tools: { agentTerminals: false, agentRepositoryAutomation: false } },
+    });
+    const off = loadConfig(offHome, { env: {} });
+    expect([off.agentTerminals, off.agentRepositoryAutomation]).toEqual([false, false]);
+
+    const defaults = loadConfig(await createPaseoHome({ version: 1 }), { env: {} });
+    expect([defaults.agentTerminals, defaults.agentRepositoryAutomation]).toEqual([true, true]);
+  });
+
   test("reads daemon.tools.agentCwd and applies no cwd policy when it is absent", async () => {
     const policyHome = await createPaseoHome({
       version: 1,

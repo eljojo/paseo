@@ -18,6 +18,8 @@ import type { AgentProfile } from "@getpaseo/protocol/messages";
 import type { TailscaleNetwork } from "../listeners.js";
 
 interface TestPaseoDaemonOptions {
+  agentTerminals?: boolean;
+  agentRepositoryAutomation?: boolean;
   authenticationOptions?: NonNullable<
     Parameters<typeof createPaseoDaemon>[2]
   >["authenticationOptions"];
@@ -224,6 +226,8 @@ async function prepareTestDaemonConfig(
     relayRequireProtectedSecurity: options.relayRequireProtectedSecurity,
     appBaseUrl: "https://app.paseo.sh",
     auth: options.auth,
+    agentTerminals: options.agentTerminals,
+    agentRepositoryAutomation: options.agentRepositoryAutomation,
     pushNotificationSender: options.pushNotificationSender,
     pushNotifications: options.pushNotifications,
     webUi: options.webUi,

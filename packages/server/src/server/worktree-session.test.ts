@@ -468,6 +468,61 @@ describe("create-agent worktree setup boundary", () => {
     );
   });
 
+  // The worktree an MCP caller creates while daemon.tools.agentRepositoryAutomation is false.
+  test.each([
+    { runRepositoryAutomation: false, ran: false },
+    { runRepositoryAutomation: true, ran: true },
+  ])(
+    "with runRepositoryAutomation $runRepositoryAutomation, setup and automatic terminals run: $ran",
+    async ({ runRepositoryAutomation, ran }) => {
+      const { tempDir, repoDir } = createGitRepo();
+      const paseoHome = path.join(tempDir, ".paseo");
+      const setupMarker = path.join(tempDir, "setup-ran");
+      writeFileSync(
+        path.join(repoDir, "paseo.json"),
+        JSON.stringify({
+          worktree: {
+            setup: [`node -e "require('fs').writeFileSync('${setupMarker}', 'ran')"`],
+            terminals: [{ command: "agent-edited-terminal" }],
+          },
+        }),
+      );
+      const terminals = createTerminalManagerStub();
+      const setupRuns: Promise<void>[] = [];
+
+      const created = await createPaseoWorktreeWorkflow(
+        {
+          paseoHome,
+          runRepositoryAutomation,
+          createPaseoWorktree: createPaseoWorktreeForTest({ paseoHome }),
+          warmWorkspaceGitData: async () => {},
+          autoNameWorkspaceBranchForFirstAgent: () => {},
+          startWorkspaceSetup: (_workspaceId, operation) => {
+            setupRuns.push(operation(new AbortController().signal));
+          },
+          emitWorkspaceUpdateForWorkspaceId: async () => {},
+          cacheWorkspaceSetupSnapshot: () => {},
+          emit: () => {},
+          sessionLogger: createLogger(),
+          terminalManager: terminals.manager,
+          scriptRuntimeStore: null,
+          projectConfigStore: createTestProjectConfigStore(),
+          getDaemonTcpPort: null,
+          getDaemonTcpHost: null,
+          onScriptsChanged: null,
+        },
+        { cwd: repoDir, worktreeSlug: "agent-line", paseoHome },
+      );
+      // Setup is scheduled on a timer after the worktree is returned.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await Promise.all(setupRuns);
+
+      expect(existsSync(created.worktree.worktreePath)).toBe(true);
+      expect(existsSync(setupMarker)).toBe(ran);
+      expect(terminals.manager.createTerminal).toHaveBeenCalledTimes(ran ? 1 : 0);
+    },
+  );
+
   test("blocks automatic setup when checking out or branching off a retained fork PR branch", async () => {
     const { tempDir, repoDir } = createGitRepo();
     const paseoHome = path.join(tempDir, ".paseo");

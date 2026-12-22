@@ -174,6 +174,13 @@ import {
 } from "./config.js";
 import { isPaseoToolPolicyEnabled, resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
 import type { AgentCwdPolicy } from "./agent/tools/agent-cwd-policy.js";
+import {
+  AgentMechanismDisabledError,
+  disabledAgentMechanisms,
+  refuseAgentOriginTerminals,
+  refuseAgentTerminals,
+  serviceForMechanism,
+} from "./agent/agent-mechanisms.js";
 import { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { DaemonConfigBrowserToolsPolicy } from "./browser-tools/policy.js";
 import { WorkspaceGitServiceImpl } from "./workspace-git-service.js";
@@ -417,6 +424,10 @@ export interface PaseoDaemonConfig {
   tools?: ResolvedDaemonToolsConfig;
   /** Where MCP callers may start agents, workspaces and scheduled runs. */
   agentCwdPolicy?: AgentCwdPolicy;
+  /** False refuses terminals to agents and other MCP callers. */
+  agentTerminals?: boolean;
+  /** False keeps paseo.json scripts, services, setup and teardown from running for MCP callers. */
+  agentRepositoryAutomation?: boolean;
   mcpEnabled?: boolean;
   mcpInjectIntoAgents?: boolean;
   usageEnabled?: boolean;
@@ -847,7 +858,7 @@ async function assemblePaseoDaemon({
   let boundListenTarget: ListenTarget | null = null;
   let loopbackAgentEndpoint: LoopbackAgentEndpoint | null = null;
   let workspaceRegistry: FileBackedWorkspaceRegistry | null = null;
-  const terminalManager = withTerminalCreateHook(
+  const hookedTerminalManager = withTerminalCreateHook(
     await startWorkerTerminalManager({
       paseoHome: config.paseoHome,
       paseoVersion: daemonVersion,
@@ -857,6 +868,14 @@ async function assemblePaseoDaemon({
     }),
     pluginRuntime,
   );
+  // Mechanisms turned off for every MCP caller; the app keeps the daemon's own services.
+  const agentMechanismsOff = disabledAgentMechanisms(config);
+  const terminalManager = serviceForMechanism({
+    disabled: agentMechanismsOff,
+    mechanism: "terminals",
+    whenOn: hookedTerminalManager,
+    whenOff: () => refuseAgentOriginTerminals(hookedTerminalManager),
+  });
   applyTerminalAgentHookSetting({ store: daemonConfigStore, logger });
 
   const scriptRuntimeStore = new WorkspaceScriptRuntimeStore();
@@ -1594,52 +1613,55 @@ async function assemblePaseoDaemon({
     createWorkspaceArchive: createDaemonWorkspaceArchive,
   });
 
-  const createPaseoWorktreeForTools = async (
-    input: Parameters<typeof createPaseoWorktreeWorkflow>[1],
-  ) => {
-    return createPaseoWorktreeWorkflow(
-      {
-        lifecycle: pluginRuntime,
-        paseoHome: config.paseoHome,
-        worktreesRoot: config.worktreesRoot,
-        createPaseoWorktree: async (workflowInput) => {
-          return createRegisteredPaseoWorktree(workflowInput, {
-            lifecycle: pluginRuntime,
-            worktreeManagers: pluginRuntime,
-            github,
-            workspaceGitService,
-            workspaceProvisioning,
-          });
+  const createPaseoWorktreeWorkflowFor =
+    (runRepositoryAutomation: boolean) =>
+    async (input: Parameters<typeof createPaseoWorktreeWorkflow>[1]) =>
+      createPaseoWorktreeWorkflow(
+        {
+          runRepositoryAutomation,
+          lifecycle: pluginRuntime,
+          paseoHome: config.paseoHome,
+          worktreesRoot: config.worktreesRoot,
+          createPaseoWorktree: async (workflowInput) => {
+            return createRegisteredPaseoWorktree(workflowInput, {
+              lifecycle: pluginRuntime,
+              worktreeManagers: pluginRuntime,
+              github,
+              workspaceGitService,
+              workspaceProvisioning,
+            });
+          },
+          warmWorkspaceGitData: async (workspace) => {
+            await Promise.all(
+              wsServer
+                ?.listSessions()
+                .map((session) => session.warmWorkspaceGitDataForWorkspace(workspace)) ?? [],
+            );
+          },
+          autoNameWorkspaceBranchForFirstAgent: (autoNameInput) =>
+            workspaceAutoName.scheduleForWorktree(autoNameInput),
+          emitWorkspaceUpdateForWorkspaceId: async (workspaceId) => {
+            await emitWorkspaceUpdatesExternal([workspaceId]);
+          },
+          cacheWorkspaceSetupSnapshot: () => {},
+          startWorkspaceSetup: (workspaceId, operation) =>
+            workspaceSetupRuntime.start(workspaceId, operation),
+          assertWorkspaceAutomationAllowed: (guardedWorkspaceId) =>
+            assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, guardedWorkspaceId),
+          emit: emitExternalSessionMessage,
+          sessionLogger: logger,
+          terminalManager,
+          scriptRuntimeStore,
+          projectConfigStore,
+          getDaemonTcpPort: () =>
+            boundListenTarget?.type === "tcp" ? boundListenTarget.port : null,
+          getDaemonTcpHost: () =>
+            boundListenTarget?.type === "tcp" ? boundListenTarget.host : null,
+          onScriptsChanged: null,
         },
-        warmWorkspaceGitData: async (workspace) => {
-          await Promise.all(
-            wsServer
-              ?.listSessions()
-              .map((session) => session.warmWorkspaceGitDataForWorkspace(workspace)) ?? [],
-          );
-        },
-        autoNameWorkspaceBranchForFirstAgent: (autoNameInput) =>
-          workspaceAutoName.scheduleForWorktree(autoNameInput),
-        emitWorkspaceUpdateForWorkspaceId: async (workspaceId) => {
-          await emitWorkspaceUpdatesExternal([workspaceId]);
-        },
-        cacheWorkspaceSetupSnapshot: () => {},
-        startWorkspaceSetup: (workspaceId, operation) =>
-          workspaceSetupRuntime.start(workspaceId, operation),
-        assertWorkspaceAutomationAllowed: (guardedWorkspaceId) =>
-          assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, guardedWorkspaceId),
-        emit: emitExternalSessionMessage,
-        sessionLogger: logger,
-        terminalManager,
-        scriptRuntimeStore,
-        projectConfigStore,
-        getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
-        getDaemonTcpHost: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.host : null),
-        onScriptsChanged: null,
-      },
-      input,
-    );
-  };
+        input,
+      );
+  const createPaseoWorktreeForTools = createPaseoWorktreeWorkflowFor(true);
 
   const createAgentCommandDependencies: CreateAgentCommandDependencies = {
     agentManager,
@@ -1962,6 +1984,25 @@ async function assemblePaseoDaemon({
     idleRuntimeCleanup,
   );
 
+  const agentTerminalManager = serviceForMechanism({
+    disabled: agentMechanismsOff,
+    mechanism: "terminals",
+    whenOn: terminalManager,
+    whenOff: () => refuseAgentTerminals(terminalManager),
+  });
+  const createAgentWorkspaceArchive = serviceForMechanism({
+    disabled: agentMechanismsOff,
+    mechanism: "repositoryAutomation",
+    whenOn: createDaemonWorkspaceArchive,
+    whenOff: () => (overrides?: Partial<ArchiveDependencies>) =>
+      createDaemonWorkspaceArchive({ ...overrides, runTeardownCommands: false }),
+  });
+  const createAgentPaseoWorktree = serviceForMechanism({
+    disabled: agentMechanismsOff,
+    mechanism: "repositoryAutomation",
+    whenOn: createPaseoWorktreeForTools,
+    whenOff: () => createPaseoWorktreeWorkflowFor(false),
+  });
   const createAgentToolHostDependencies = (
     runtime: PaseoToolRuntimeContext,
   ): PaseoToolHostDependencies => ({
@@ -1978,7 +2019,7 @@ async function assemblePaseoDaemon({
     },
     agentManager,
     agentStorage,
-    terminalManager,
+    terminalManager: agentTerminalManager,
     getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
     scheduleService,
     providerSnapshotManager,
@@ -1998,7 +2039,7 @@ async function assemblePaseoDaemon({
     projectConfigStore,
     worktreeManagers: pluginRuntime,
     workspaceArchiveOperations,
-    createWorkspaceArchive: createDaemonWorkspaceArchive,
+    createWorkspaceArchive: createAgentWorkspaceArchive,
     assertWorkspaceAutomationAllowed: (guardedWorkspaceId) =>
       assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, guardedWorkspaceId),
     isCheckoutUntrusted: (checkoutPath) => isCheckoutUntrusted(workspaceRegistry, checkoutPath),
@@ -2041,16 +2082,21 @@ async function assemblePaseoDaemon({
       emit: (message) => wsServer?.broadcast(wrapSessionMessage(message)),
       publishStatusUpdate: (message) => wsServer?.publishScriptStatusUpdate(message),
       spawnWorkspaceScript,
-      assertAutomationAllowed: (workspaceId) =>
-        assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),
+      assertAutomationAllowed: async (workspaceId) => {
+        if (agentMechanismsOff.has("repositoryAutomation")) {
+          throw new AgentMechanismDisabledError("repositoryAutomation");
+        }
+        await assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId);
+      },
       getGlobalServicePorts: () => daemonConfigStore.readServicePorts(),
     }),
     markWorkspaceArchiving,
     clearWorkspaceArchiving,
     ensureWorkspaceForCreate: createAgentCommandDependencies.ensureWorkspaceForCreate,
-    createPaseoWorktree: createAgentCommandDependencies.createPaseoWorktree,
+    createPaseoWorktree: createAgentPaseoWorktree,
     toolsConfig: getCurrentToolsConfig(),
     agentCwdPolicy: config.agentCwdPolicy,
+    disabledAgentMechanisms: agentMechanismsOff,
     browserToolsEnabled: browserToolsPolicy.isEnabled(),
     browserToolsBroker,
     paseoToolPolicy:

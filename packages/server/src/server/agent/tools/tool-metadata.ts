@@ -3,12 +3,15 @@ import {
   type BuiltInToolGroup,
   type DaemonPermission,
 } from "@getpaseo/protocol/messages";
+import type { AgentMechanism } from "../agent-mechanisms.js";
 import type { PaseoToolGroup, PaseoToolScope } from "./types.js";
 
 export interface PaseoToolMetadata {
   readonly group: PaseoToolGroup;
   readonly scope: PaseoToolScope;
   readonly permission: DaemonPermission;
+  /** The mechanism the tool exists for: the tool leaves every catalog while it is turned off. */
+  readonly mechanism?: AgentMechanism;
 }
 
 const BUILTIN_TOOL_GROUP_SET: ReadonlySet<string> = new Set(BUILTIN_TOOL_GROUPS);
@@ -87,14 +90,54 @@ export const BUILTIN_TOOL_METADATA = {
   list_models: { group: "orchestration", scope: "both", permission: "daemon.read" },
   list_profiles: { group: "orchestration", scope: "both", permission: "daemon.read" },
   inspect_provider: { group: "orchestration", scope: "both", permission: "daemon.read" },
-  list_workspace_scripts: { group: "orchestration", scope: "both", permission: "workspace.read" },
-  start_workspace_script: { group: "orchestration", scope: "both", permission: "workspace.write" },
-  stop_workspace_script: { group: "orchestration", scope: "both", permission: "workspace.write" },
-  list_terminals: { group: "orchestration", scope: "both", permission: "workspace.read" },
-  create_terminal: { group: "orchestration", scope: "both", permission: "workspace.write" },
-  kill_terminal: { group: "orchestration", scope: "both", permission: "workspace.write" },
-  capture_terminal: { group: "orchestration", scope: "both", permission: "workspace.read" },
-  send_terminal_keys: { group: "orchestration", scope: "both", permission: "workspace.write" },
+  list_workspace_scripts: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.read",
+    mechanism: "repositoryAutomation",
+  },
+  start_workspace_script: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.write",
+    mechanism: "repositoryAutomation",
+  },
+  stop_workspace_script: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.write",
+    mechanism: "repositoryAutomation",
+  },
+  list_terminals: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.read",
+    mechanism: "terminals",
+  },
+  create_terminal: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.write",
+    mechanism: "terminals",
+  },
+  kill_terminal: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.write",
+    mechanism: "terminals",
+  },
+  capture_terminal: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.read",
+    mechanism: "terminals",
+  },
+  send_terminal_keys: {
+    group: "orchestration",
+    scope: "both",
+    permission: "workspace.write",
+    mechanism: "terminals",
+  },
 
   // Schedules & heartbeats
   create_schedule: { group: "schedules", scope: "both", permission: "automation.manage" },

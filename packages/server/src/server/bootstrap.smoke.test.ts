@@ -102,6 +102,29 @@ async function listenOnIpv6LoopbackOnly(): Promise<{ server: NetServer; port: nu
   throw new Error("No port is free on both loopback addresses");
 }
 
+/** One stateless MCP JSON-RPC call over HTTP, as the homelab callers make it. */
+async function callDaemonMcp(
+  port: number,
+  route: string,
+  bearer: string,
+  request: { method: string; params: Record<string, unknown> },
+): Promise<{ status: number; message: unknown }> {
+  const response = await fetch(`http://127.0.0.1:${port}${route}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bearer}`,
+      Accept: "application/json, text/event-stream",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...request }),
+  });
+  const text = await response.text();
+  // A streamed reply carries the JSON-RPC message on its last data line.
+  const dataLines = text.split("\n").filter((line) => line.startsWith("data: "));
+  const body = dataLines.length > 0 ? dataLines[dataLines.length - 1].slice(6) : text;
+  return { status: response.status, message: body ? JSON.parse(body) : null };
+}
+
 describe("paseo daemon bootstrap", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1289,6 +1312,58 @@ export default function contribute(plugin: unknown) {
       expect(logs).not.toContain("apiKey");
     } finally {
       await daemonHandle.close();
+    }
+  });
+
+  test("leaves terminal and repository automation tools out of agent catalogs when the switches are off", async () => {
+    const off = await createTestPaseoDaemon({
+      auth: { password: await hash("test-owner-password", 4) },
+      agentTerminals: false,
+      agentRepositoryAutomation: false,
+    });
+    const on = await createTestPaseoDaemon({
+      auth: { password: await hash("test-owner-password", 4) },
+    });
+
+    try {
+      const toolNames = async (port: number) => {
+        const listed = await callDaemonMcp(port, "/_internal/mcp/agents", "test-owner-password", {
+          method: "tools/list",
+          params: {},
+        });
+        const tools = (listed.message as { result: { tools: Array<{ name: string }> } }).result
+          .tools;
+        return tools.map((tool) => tool.name);
+      };
+      const mechanismTools = [
+        "create_terminal",
+        "send_terminal_keys",
+        "list_terminals",
+        "capture_terminal",
+        "kill_terminal",
+        "list_workspace_scripts",
+        "start_workspace_script",
+        "stop_workspace_script",
+      ];
+
+      const offNames = await toolNames(off.port);
+      expect(offNames).toEqual(expect.arrayContaining(["create_agent", "create_workspace"]));
+      for (const name of mechanismTools) expect(offNames).not.toContain(name);
+      expect(await toolNames(on.port)).toEqual(expect.arrayContaining(mechanismTools));
+
+      const refused = await callDaemonMcp(
+        off.port,
+        "/_internal/mcp/agents",
+        "test-owner-password",
+        {
+          method: "tools/call",
+          params: { name: "create_terminal", arguments: { cwd: os.tmpdir() } },
+        },
+      );
+      expect(JSON.stringify(refused.message)).toContain("create_terminal not found");
+    } finally {
+      await off.close();
+      await on.close();
     }
   });
 

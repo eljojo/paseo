@@ -355,6 +355,18 @@ export const PersistedConfigSchema = z
               })
               .strict()
               .optional(),
+            agentTerminals: z
+              .boolean()
+              .optional()
+              .describe(
+                "false: agents and other MCP callers may not create a terminal or send one input, and the terminal tools leave their catalog. The app keeps terminals. Defaults to true. Read at startup.",
+              ),
+            agentRepositoryAutomation: z
+              .boolean()
+              .optional()
+              .describe(
+                "false: paseo.json scripts and services, worktree setup commands and auto-terminals, and teardown commands never run for agents or other MCP callers, and the workspace script tools leave their catalog. The app keeps them. Defaults to true. Read at startup.",
+              ),
             agentCwd: z
               .object({
                 requireGitWorkTree: z
