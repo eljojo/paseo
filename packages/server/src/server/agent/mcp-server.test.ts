@@ -9739,6 +9739,7 @@ describe("agent snapshot MCP serialization", () => {
       agents: [
         {
           agentId: "agent-compact",
+          id: "agent-compact",
           title: "Compact Agent",
           provider: "codex/gpt-5.4",
           workspaceId: "wks_compact",
@@ -10462,6 +10463,27 @@ describe("agent snapshot MCP serialization", () => {
     expect(agentsOf(response)).toHaveLength(200);
   });
 
+  it("gives each list_agents item an id beside agentId, as the pre-rebase fork's items had", async () => {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    spies.agentStorage.listActive.mockResolvedValue([
+      createStoredRecord({ id: "stored-with-id", archivedAt: new Date().toISOString() }),
+    ]);
+
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      logger,
+      providerSnapshotManager: createClaudeOnlyManager(),
+    });
+    const tool = registeredTool(server, "list_agents");
+    const response = await invokeToolWithParsedInput(tool, { includeArchived: true });
+
+    expect(agentsOf(response)[0]).toMatchObject({
+      agentId: "stored-with-id",
+      id: "stored-with-id",
+    });
+  });
+
   it("returns compact list items for stored archived agents", async () => {
     const { agentManager, agentStorage, spies } = createTestDeps();
     const now = new Date().toISOString();
@@ -10502,6 +10524,7 @@ describe("agent snapshot MCP serialization", () => {
 
     expect(item).toEqual({
       agentId: "stored-archived-compact",
+      id: "stored-archived-compact",
       title: "Stored agent",
       provider: "claude/claude-sonnet-4-20250514",
       workspaceId: "wks_archived",

@@ -59,6 +59,9 @@ export const WorkspaceInspectPayloadSchema = z.object({
 
 export const AgentDiscoveryItemSchema = z.object({
   agentId: z.string(),
+  // The same id under the key the pre-rebase fork's list items used: lisa's
+  // hypervisor-wake and other callers on hosts that have not moved read `id`.
+  id: z.string(),
   title: z.string(),
   status: AgentStatusEnum,
   waitingOn: z.number().int().positive().optional(),
@@ -129,6 +132,7 @@ export function toAgentMcpListItem(agent: AgentSnapshotPayload): AgentDiscoveryI
   );
   return {
     agentId: agent.id,
+    id: agent.id,
     title: agent.title ?? "",
     status: agent.status,
     ...(agent.waitingOn ? { waitingOn: agent.waitingOn } : {}),

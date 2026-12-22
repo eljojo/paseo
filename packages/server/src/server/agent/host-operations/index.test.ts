@@ -785,6 +785,7 @@ test("capable remote host routes listWorkspaces, inspectWorkspace, and listAgent
     agents: [
       {
         agentId: "ag_remote_1",
+        id: "ag_remote_1",
         title: "Relay Lead",
         status: "running",
         provider: "codex/gpt-5.4",
